@@ -1,0 +1,196 @@
+import AppKit
+import Observation
+
+enum SortKey: String, CaseIterable, Identifiable {
+    case port = "Port", cpu = "CPU", age = "Age"
+    var id: Self { self }
+}
+
+enum StopState: Equatable {
+    case confirming(helpers: Int, later: Bool)
+    case stopping
+    case stillRunning
+    case failed(String)
+}
+
+enum StartState: Equatable {
+    case starting
+    case failed(String)
+}
+
+struct FreedPort: Identifiable {
+    let id = UUID()
+    let port: Int
+    let name: String
+    let place: String
+    let at: Date
+}
+
+@MainActor @Observable
+final class Store {
+    // `defaults write local.port-monitor ageLimitHours 24` / `cpuLimit 80` to change the warning.
+    static var ageLimit: TimeInterval { setting("ageLimitHours", 48) * 3600 }
+    static var cpuLimit: Double { setting("cpuLimit", 50) }
+    private static func setting(_ key: String, _ fallback: Double) -> Double {
+        UserDefaults.standard.object(forKey: key) == nil ? fallback : UserDefaults.standard.double(forKey: key)
+    }
+    static let openInterval = 3.0
+    static let backgroundInterval = 30.0
+
+    var listeners: [Listener] = []
+    var sort: SortKey = .port
+    var stopStates: [String: StopState] = [:]
+    var freed: [FreedPort] = []
+    var parked: [StoppedServer] = Launcher.load() { didSet { Launcher.save(parked) } }
+    var startStates: [UUID: StartState] = [:]
+    var lastScan: Date?
+    var showOther = false
+    var loginEnabled = LoginItem.isEnabled
+    var isOpen = false {
+        didSet {
+            guard isOpen != oldValue else { return }
+            if isOpen { loginEnabled = LoginItem.isEnabled }
+            restartLoop()
+        }
+    }
+
+    private var loop: Task<Void, Never>?
+    private var scanning = false
+
+    init() { restartLoop() }
+
+    var dev: [Listener] {
+        let rows = listeners.filter(\.isDev)
+        switch sort {
+        case .port: return rows.sorted { $0.port < $1.port }
+        case .cpu: return rows.sorted { ($0.cpu, $1.port) > ($1.cpu, $0.port) }
+        case .age: return rows.sorted { ($0.elapsed, $1.port) > ($1.elapsed, $0.port) }
+        }
+    }
+
+    var other: [Listener] { listeners.filter { !$0.isDev }.sorted { $0.port < $1.port } }
+    var warning: Bool { dev.contains { isOld($0) || isBusy($0) } }
+    func isOld(_ l: Listener) -> Bool { l.elapsed > Self.ageLimit }
+    func isBusy(_ l: Listener) -> Bool { l.cpu >= Self.cpuLimit }
+
+    private func restartLoop() {
+        loop?.cancel()
+        loop = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                await self.refresh()
+                let interval = self.isOpen ? Self.openInterval : Self.backgroundInterval
+                try? await Task.sleep(for: .seconds(interval))
+            }
+        }
+    }
+
+    func refresh() async {
+        guard !scanning else { return }
+        scanning = true
+        defer { scanning = false }
+        let result = await Task.detached { Scanner.scan() }.value
+        listeners = result
+        lastScan = .now
+        freed.removeAll { $0.at.timeIntervalSinceNow < -120 }
+        let ids = Set(result.map(\.id))
+        stopStates = stopStates.filter { ids.contains($0.key) }
+    }
+
+    // MARK: stop
+
+    func requestStop(_ l: Listener, later: Bool) {
+        Task {
+            let helpers = await Task.detached { Scanner.descendants(of: l.pid).count }.value
+            stopStates[l.id] = .confirming(helpers: helpers, later: later)
+        }
+    }
+
+    func cancelStop(_ l: Listener) { stopStates[l.id] = nil }
+
+    func confirmStop(_ l: Listener, later: Bool) {
+        stopStates[l.id] = .stopping
+        Task {
+            let result = await Task.detached { () -> Result<(argv: [String], path: String?)?, StopError> in
+                // Guard against pid reuse since the last scan.
+                guard Scanner.isListening(pid: l.pid, port: l.port) else { return .failure(StopError("no longer listening")) }
+                let info = later ? Launcher.launchInfo(pid: l.pid) : nil
+                if later && info == nil { return .failure(StopError("could not read its command line")) }
+                guard Launcher.signalTree(l.pid, SIGTERM) else { return .failure(StopError(String(cString: strerror(errno)))) }
+                return .success(info)
+            }.value
+            let info: (argv: [String], path: String?)?
+            switch result {
+            case .failure(let error): stopStates[l.id] = .failed(error.message); return
+            case .success(let value): info = value
+            }
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(300))
+                let still = await Task.detached { Scanner.isListening(pid: l.pid, port: l.port) }.value
+                if !still {
+                    stopStates[l.id] = nil
+                    if let info {
+                        parked.removeAll { $0.port == l.port && $0.cwd == l.cwd }
+                        parked.insert(StoppedServer(port: l.port, name: l.name, place: l.place, cwd: l.cwd,
+                                                    argv: info.argv, path: info.path, stoppedAt: .now), at: 0)
+                    } else {
+                        freed.insert(FreedPort(port: l.port, name: l.name, place: l.place, at: .now), at: 0)
+                    }
+                    await refresh()
+                    return
+                }
+            }
+            stopStates[l.id] = .stillRunning
+        }
+    }
+
+    // MARK: start again
+
+    func start(_ s: StoppedServer) {
+        if listeners.contains(where: { $0.port == s.port }) {
+            startStates[s.id] = .failed("port \(s.port) is in use")
+            return
+        }
+        startStates[s.id] = .starting
+        Task {
+            let process: Process
+            do { process = try Launcher.start(s) } catch {
+                startStates[s.id] = .failed(error.localizedDescription)
+                return
+            }
+            for _ in 0..<60 {
+                try? await Task.sleep(for: .milliseconds(500))
+                let up = await Task.detached { Scanner.isListening(pid: process.processIdentifier, port: s.port) }.value
+                if up || listeners.contains(where: { $0.port == s.port }) {
+                    startStates[s.id] = nil
+                    parked.removeAll { $0.id == s.id }
+                    await refresh()
+                    return
+                }
+                if !process.isRunning {
+                    startStates[s.id] = .failed("exited (\(process.terminationStatus)), see log")
+                    return
+                }
+                await refresh()
+            }
+            startStates[s.id] = .failed("not listening after 30 s, see log")
+        }
+    }
+
+    func forget(_ s: StoppedServer) {
+        parked.removeAll { $0.id == s.id }
+        startStates[s.id] = nil
+    }
+
+    func dismissFreed(_ f: FreedPort) { freed.removeAll { $0.id == f.id } }
+
+    struct StopError: Error {
+        let message: String
+        init(_ message: String) { self.message = message }
+    }
+
+    func setLogin(_ on: Bool) {
+        do { try LoginItem.set(on) } catch { NSLog("PortMonitor login item: \(error)") }
+        loginEnabled = LoginItem.isEnabled
+    }
+}

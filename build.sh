@@ -9,6 +9,8 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 cp .build/release/PortMonitor "$APP/Contents/MacOS/"
 cp Resources/Info.plist "$APP/Contents/"
+mkdir -p "$APP/Contents/Resources/Icons"
+cp Resources/Icons/*.svg "$APP/Contents/Resources/Icons/"
 codesign --force --sign - "$APP"
 
 if [[ "${1:-}" == "--install" ]]; then

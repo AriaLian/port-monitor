@@ -139,6 +139,7 @@ struct DevRow: View {
             HStack(spacing: 8) {
                 Text(verbatim: ":\(l.port)")
                     .font(.system(.body, design: .monospaced).weight(.semibold))
+                TechIcon(tech: l.tech)
                 Text(l.name).lineLimit(1).truncationMode(.middle)
                 if l.helperCount > 0 {
                     Text(verbatim: "+\(l.helperCount)")
@@ -222,6 +223,7 @@ struct ParkedRow: View {
         let s = server
         HStack(spacing: 8) {
             Text(verbatim: ":\(s.port)").font(.system(.body, design: .monospaced).weight(.semibold))
+            TechIcon(tech: s.tech).opacity(0.6)
             VStack(alignment: .leading, spacing: 1) {
                 Text(s.name).lineLimit(1).truncationMode(.middle)
                 Text("\(s.place) · stopped \(Format.age(-s.stoppedAt.timeIntervalSinceNow)) ago")
@@ -284,11 +286,22 @@ struct OtherRow: View {
         HStack(spacing: 8) {
             Text(verbatim: ":\(l.port)").font(.system(.caption, design: .monospaced))
                 .frame(width: 52, alignment: .leading)
+            Group {
+                if l.tech.slug != nil {
+                    TechIcon(tech: l.tech, size: 13)
+                } else {
+                    Image(nsImage: AppIcon.image(for: l.executable)).resizable().frame(width: 15, height: 15)
+                }
+            }
+            .frame(width: 15)
             Text(l.name).font(.caption).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 6)
-            Text(Format.cpu(l.cpu)).font(.caption).foregroundStyle(.secondary)
-            Text(Format.age(l.elapsed)).font(.caption).foregroundStyle(.secondary)
-                .frame(width: 58, alignment: .trailing)
+            Group {
+                Text(Format.cpu(l.cpu)).frame(width: 48, alignment: .trailing)
+                Text(Format.memory(l.rssKB)).frame(width: 58, alignment: .trailing)
+                Text(Format.age(l.elapsed)).frame(width: 58, alignment: .trailing)
+            }
+            .font(.caption).foregroundStyle(.secondary)
         }
         .monospacedDigit()
         .help(Format.tooltip(l))

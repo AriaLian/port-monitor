@@ -7,25 +7,31 @@ import SwiftUI
 enum Snapshot {
     static func fillDemo(_ store: Store) {
         let mb = 1024
-        func row(_ port: Int, _ name: String, _ place: String, cpu: Double, mem: Int, hours: Double, helpers: [String] = [],
+        // CPU and memory are split 80/20 between the listener and its helpers.
+        func row(_ port: Int, _ name: String, _ place: String, _ tech: Tech, cpu: Double, mem: Int, hours: Double, helpers: [String] = [],
                  connections: Int = 0, clients: [String: Int] = [:], dev: Bool = true, pid: Int32) -> Listener {
-            let procs = [ProcessUsage(pid: pid, name: name, cpu: cpu * 0.8, rssKB: mem * mb * 3 / 4)]
-                + helpers.enumerated().map { ProcessUsage(pid: pid + 1 + Int32($0.offset), name: $0.element, cpu: cpu * 0.2, rssKB: mem * mb / 4 / helpers.count) }
+            let share = helpers.isEmpty ? 1.0 : 0.8
+            let procs = [ProcessUsage(pid: pid, name: name, cpu: cpu * share, rssKB: Int(Double(mem * mb) * share))]
+                + helpers.enumerated().map {
+                    ProcessUsage(pid: pid + 1 + Int32($0.offset), name: $0.element, cpu: cpu * 0.2 / Double(helpers.count),
+                                 rssKB: Int(Double(mem * mb) * 0.2) / helpers.count)
+                }
             return Listener(pid: pid, port: port, address: "127.0.0.1", name: name, uid: getuid(), processes: procs,
                             elapsed: hours * 3600, command: name, executable: "", cwd: "~/Projects/" + place, place: place,
-                            isDev: dev, connections: connections, clients: clients)
+                            isDev: dev, connections: connections, clients: clients, tech: tech)
         }
         store.listeners = [
-            row(3000, "node next", "storefront", cpu: 1.2, mem: 310, hours: 2.2, helpers: ["next-server"],
+            row(3000, "node next", "storefront", .next, cpu: 1.2, mem: 310, hours: 2.2, helpers: ["next-server"],
                 connections: 2, clients: ["Safari": 2], pid: 4101),
-            row(5173, "node vite", "storefront / feature-login", cpu: 0, mem: 96, hours: 76, helpers: ["esbuild"], pid: 4210),
-            row(8000, "python -m http.server", "docs-site", cpu: 0, mem: 12, hours: 314, pid: 4302),
-            row(8080, "api-server", "inventory-api", cpu: 64, mem: 140, hours: 1.1, pid: 4405),
-            row(9222, "Headless Chrome", "storefront", cpu: 8.5, mem: 245, hours: 0.4,
+            row(5173, "node vite", "storefront / feature-login", .vite, cpu: 0, mem: 96, hours: 76, helpers: ["esbuild"], pid: 4210),
+            row(8000, "python -m http.server", "docs-site", .python, cpu: 0, mem: 12, hours: 314, pid: 4302),
+            row(8080, "api-server", "inventory-api", .go, cpu: 64, mem: 140, hours: 1.1, pid: 4405),
+            row(5432, "postgres", "homebrew", .postgres, cpu: 0.1, mem: 38, hours: 200, helpers: Array(repeating: "postgres", count: 6), pid: 4600),
+            row(6379, "redis-server", "homebrew", .redis, cpu: 0.2, mem: 9, hours: 200, pid: 4700),
+            row(9222, "Headless Chrome", "storefront", .chrome, cpu: 8.5, mem: 245, hours: 0.4,
                 helpers: Array(repeating: "Google Chrome Helper", count: 11), pid: 4520),
-            row(5432, "postgres", "", cpu: 0.1, mem: 30, hours: 200, dev: false, pid: 300),
-            row(7000, "ControlCenter", "", cpu: 0.2, mem: 40, hours: 200, dev: false, pid: 301),
-            row(45112, "Code Helper (Plugin)", "", cpu: 0.4, mem: 90, hours: 50, dev: false, pid: 302),
+            row(7000, "ControlCenter", "", .unknown, cpu: 0.2, mem: 40, hours: 200, dev: false, pid: 301),
+            row(45112, "Code Helper (Plugin)", "", .unknown, cpu: 0.4, mem: 90, hours: 50, dev: false, pid: 302),
         ]
         store.parked = [StoppedServer(port: 4000, name: "node server.js", place: "admin-dashboard", cwd: "~/Projects/admin-dashboard",
                                       argv: ["node", "server.js"], path: nil, stoppedAt: .now.addingTimeInterval(-2 * 3600))]

@@ -13,6 +13,7 @@ struct StoppedServer: Codable, Identifiable, Hashable {
     let stoppedAt: Date
 
     var command: String { argv.joined(separator: " ") }
+    var tech: Tech { Tech.detect(executable: argv.first ?? "", command: command, sniff: false) }
     var logPath: String { Launcher.logDirectory + "/port-\(port).log" }
 }
 

@@ -19,6 +19,7 @@ struct Listener: Identifiable, Hashable {
     /// Established connections accepted on this port, and the local processes on the other end.
     let connections: Int
     let clients: [String: Int]
+    let tech: Tech
 
     var cpu: Double { processes.reduce(0) { $0 + $1.cpu } }
     var rssKB: Int { processes.reduce(0) { $0 + $1.rssKB } }
@@ -59,6 +60,7 @@ enum Scanner {
                 }
             }
             let pids = Set(tree)
+            let dev = isDev(uid: p.uid, exe: exe(s.pid), cwd: cwd, command: p.command)
             let accepted = conns.filter { pids.contains($0.pid) && $0.localPort == s.port }
             let clientSides = conns.filter { $0.remotePort == s.port && $0.remoteIsLocal && !pids.contains($0.pid) }
             return Listener(
@@ -67,9 +69,10 @@ enum Scanner {
                 processes: usage, elapsed: p.elapsed,
                 command: p.command, executable: exe(s.pid), cwd: cwd,
                 place: shortPath(cwd),
-                isDev: isDev(uid: p.uid, exe: exe(s.pid), cwd: cwd, command: p.command),
+                isDev: dev,
                 connections: accepted.count,
-                clients: Dictionary(clientSides.map { (appName($0.name), 1) }, uniquingKeysWith: +))
+                clients: Dictionary(clientSides.map { (appName($0.name), 1) }, uniquingKeysWith: +),
+                tech: Tech.detect(executable: exe(s.pid), command: p.command, sniff: dev))
         }
     }
 

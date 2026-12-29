@@ -2,7 +2,7 @@ import AppKit
 import Observation
 
 enum SortKey: String, CaseIterable, Identifiable {
-    case port = "Port", cpu = "CPU", age = "Age"
+    case port = "Port", cpu = "CPU", memory = "Mem", age = "Age"
     var id: Self { self }
 }
 
@@ -64,6 +64,7 @@ final class Store {
         switch sort {
         case .port: return rows.sorted { $0.port < $1.port }
         case .cpu: return rows.sorted { ($0.cpu, $1.port) > ($1.cpu, $0.port) }
+        case .memory: return rows.sorted { ($0.rssKB, $1.port) > ($1.rssKB, $0.port) }
         case .age: return rows.sorted { ($0.elapsed, $1.port) > ($1.elapsed, $0.port) }
         }
     }

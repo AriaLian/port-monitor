@@ -54,7 +54,7 @@ struct ListView: View {
                 sortButton(.port)
                 Spacer(minLength: 6)
                 sortButton(.cpu).frame(width: 48, alignment: .trailing)
-                Text("Mem").foregroundStyle(.secondary).frame(width: 58, alignment: .trailing)
+                sortButton(.memory).frame(width: 58, alignment: .trailing)
                 sortButton(.age).frame(width: 58, alignment: .trailing)
             }
             .font(.callout)

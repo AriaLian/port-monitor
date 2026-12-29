@@ -140,6 +140,12 @@ struct DevRow: View {
                 Text(verbatim: ":\(l.port)")
                     .font(.system(.body, design: .monospaced).weight(.semibold))
                 Text(l.name).lineLimit(1).truncationMode(.middle)
+                if l.helperCount > 0 {
+                    Text(verbatim: "+\(l.helperCount)")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .padding(.horizontal, 4)
+                        .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
+                }
                 Spacer(minLength: 6)
                 Text(Format.cpu(l.cpu))
                     .foregroundStyle(store.isBusy(l) ? Color.orange : .secondary)
@@ -157,6 +163,9 @@ struct DevRow: View {
                 Text(l.place)
                     .font(.caption).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle)
+                Text(verbatim: "· " + Format.connections(l.connections))
+                    .font(.caption).foregroundStyle(l.connections > 0 ? Color.primary : .secondary)
+                    .fixedSize()
                 Spacer(minLength: 6)
                 actions
             }
@@ -164,7 +173,7 @@ struct DevRow: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
         .contentShape(Rectangle())
-        .help(String("\(l.command)\n\ncwd: \(l.cwd)\npid \(l.pid) · \(l.address):\(l.port)"))
+        .help(Format.tooltip(l))
     }
 
     @ViewBuilder private var actions: some View {
@@ -282,7 +291,7 @@ struct OtherRow: View {
                 .frame(width: 58, alignment: .trailing)
         }
         .monospacedDigit()
-        .help(String("\(l.command)\n\ncwd: \(l.cwd)\npid \(l.pid)"))
+        .help(Format.tooltip(l))
     }
 }
 
@@ -292,6 +301,23 @@ private struct ContentHeightKey: PreferenceKey {
 }
 
 enum Format {
+    static func connections(_ n: Int) -> String {
+        n == 0 ? "no connections" : n == 1 ? "1 connection" : "\(n) connections"
+    }
+
+    static func tooltip(_ l: Listener) -> String {
+        var lines = [l.command, "", "cwd: \(l.cwd)", "\(l.address):\(l.port) · \(connections(l.connections))"]
+        if !l.clients.isEmpty {
+            let who = l.clients.sorted { $0.key < $1.key }.map { "\($0.key) (\($0.value))" }.joined(separator: ", ")
+            lines.append("from \(who)")
+        }
+        lines.append("")
+        for (i, p) in l.processes.enumerated() {
+            lines.append("\(i == 0 ? "" : "  ↳ ")\(p.name)  pid \(p.pid)  \(cpu(p.cpu))  \(memory(p.rssKB))")
+        }
+        return lines.joined(separator: "\n")
+    }
+
     static func cpu(_ v: Double) -> String { String(format: "%.1f%%", v) }
 
     static func memory(_ kb: Int) -> String {

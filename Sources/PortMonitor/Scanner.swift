@@ -8,36 +8,68 @@ struct Listener: Identifiable, Hashable {
     let address: String
     let name: String
     let uid: uid_t
-    let cpu: Double
-    let rssKB: Int
+    /// The listener's own process followed by its descendants.
+    let processes: [ProcessUsage]
     let elapsed: TimeInterval
     let command: String
     let executable: String
     let cwd: String
     let place: String
     let isDev: Bool
+    /// Established connections accepted on this port, and the local processes on the other end.
+    let connections: Int
+    let clients: [String: Int]
+
+    var cpu: Double { processes.reduce(0) { $0 + $1.cpu } }
+    var rssKB: Int { processes.reduce(0) { $0 + $1.rssKB } }
+    var helperCount: Int { processes.count - 1 }
+}
+
+struct ProcessUsage: Hashable {
+    let pid: Int32
+    let name: String
+    let cpu: Double
+    let rssKB: Int
 }
 
 enum Scanner {
     static func scan() -> [Listener] {
         let sockets = listeningSockets()
-        let info = processInfo(Array(Set(sockets.map(\.pid))))
+        let procs = allProcesses()
+        let children = childMap(procs.mapValues(\.ppid))
+        let conns = establishedConnections()
         let me = getpid()
         var exes: [Int32: String] = [:]
         var cwds: [Int32: String] = [:]
+        func exe(_ pid: Int32) -> String {
+            if let e = exes[pid] { return e }
+            let e = executablePath(pid)
+            exes[pid] = e
+            return e
+        }
         return sockets.compactMap { s in
-            guard s.pid != me, let p = info[s.pid] else { return nil }
-            let exe = exes[s.pid] ?? executablePath(s.pid)
+            guard s.pid != me, let p = procs[s.pid] else { return nil }
             let cwd = cwds[s.pid] ?? workingDirectory(s.pid)
-            exes[s.pid] = exe
             cwds[s.pid] = cwd
+            let tree = [s.pid] + descendants(of: s.pid, children)
+            let usage = tree.compactMap { pid in
+                procs[pid].map {
+                    ProcessUsage(pid: pid, name: displayName(exe: exe(pid), command: $0.command), cpu: $0.cpu,
+                                 rssKB: footprintKB(pid) ?? $0.rssKB)
+                }
+            }
+            let pids = Set(tree)
+            let accepted = conns.filter { pids.contains($0.pid) && $0.localPort == s.port }
+            let clientSides = conns.filter { $0.remotePort == s.port && $0.remoteIsLocal && !pids.contains($0.pid) }
             return Listener(
                 pid: s.pid, port: s.port, address: s.address,
-                name: displayName(exe: exe, command: p.command),
-                uid: p.uid, cpu: p.cpu, rssKB: p.rssKB, elapsed: p.elapsed,
-                command: p.command, executable: exe, cwd: cwd,
+                name: usage.first?.name ?? "?", uid: p.uid,
+                processes: usage, elapsed: p.elapsed,
+                command: p.command, executable: exe(s.pid), cwd: cwd,
                 place: shortPath(cwd),
-                isDev: isDev(uid: p.uid, exe: exe, cwd: cwd))
+                isDev: isDev(uid: p.uid, exe: exe(s.pid), cwd: cwd),
+                connections: accepted.count,
+                clients: Dictionary(clientSides.map { (appName($0.name), 1) }, uniquingKeysWith: +))
         }
     }
 
@@ -64,22 +96,54 @@ enum Scanner {
         return result
     }
 
-    private struct ProcInfo { let uid: uid_t; let cpu: Double; let rssKB: Int; let elapsed: TimeInterval; let command: String }
+    private struct ProcInfo { let ppid: Int32; let uid: uid_t; let cpu: Double; let rssKB: Int; let elapsed: TimeInterval; let command: String }
 
-    private static func processInfo(_ pids: [Int32]) -> [Int32: ProcInfo] {
-        guard !pids.isEmpty else { return [:] }
-        let list = pids.map(String.init).joined(separator: ",")
-        let text = run("/bin/ps", ["-o", "pid=,uid=,%cpu=,rss=,etime=,command=", "-p", list])
+    private static func allProcesses() -> [Int32: ProcInfo] {
+        let text = run("/bin/ps", ["-Ao", "pid=,ppid=,uid=,%cpu=,rss=,etime=,command="])
         var map: [Int32: ProcInfo] = [:]
         for line in text.split(separator: "\n") {
             let f = line.trimmingCharacters(in: .whitespaces)
-                .split(separator: " ", maxSplits: 5, omittingEmptySubsequences: true)
-            guard f.count == 6, let pid = Int32(f[0]) else { continue }
+                .split(separator: " ", maxSplits: 6, omittingEmptySubsequences: true)
+            guard f.count == 7, let pid = Int32(f[0]) else { continue }
             map[pid] = ProcInfo(
-                uid: uid_t(f[1]) ?? 0, cpu: Double(f[2]) ?? 0, rssKB: Int(f[3]) ?? 0,
-                elapsed: parseEtime(f[4]), command: f[5].trimmingCharacters(in: .whitespaces))
+                ppid: Int32(f[1]) ?? 0, uid: uid_t(f[2]) ?? 0, cpu: Double(f[3]) ?? 0, rssKB: Int(f[4]) ?? 0,
+                elapsed: parseEtime(f[5]), command: f[6].trimmingCharacters(in: .whitespaces))
         }
         return map
+    }
+
+    private struct Connection { let pid: Int32; let name: String; let localPort: Int; let remotePort: Int; let remoteIsLocal: Bool }
+
+    private static func establishedConnections() -> [Connection] {
+        let text = run("/usr/sbin/lsof", ["-nP", "-iTCP", "-sTCP:ESTABLISHED", "-Fpcn", "-w"])
+        var result: [Connection] = []
+        var pid: Int32 = 0
+        var name = ""
+        for line in text.split(separator: "\n") {
+            guard let tag = line.first else { continue }
+            let value = line.dropFirst()
+            switch tag {
+            case "p": pid = Int32(value) ?? 0
+            case "c": name = String(value)
+            case "n":
+                let ends = value.components(separatedBy: "->")
+                guard ends.count == 2, let local = port(of: ends[0]), let remote = port(of: ends[1]) else { continue }
+                let host = ends[1][..<(ends[1].lastIndex(of: ":") ?? ends[1].endIndex)]
+                let isLocal = ["127.0.0.1", "[::1]", "localhost"].contains(String(host))
+                result.append(Connection(pid: pid, name: name, localPort: local, remotePort: remote, remoteIsLocal: isLocal))
+            default: break
+            }
+        }
+        return result
+    }
+
+    /// "Google Chrome Helper (Aperitif)" -> "Google Chrome"
+    private static func appName(_ name: String) -> String {
+        name.range(of: " Helper").map { String(name[..<$0.lowerBound]) } ?? name
+    }
+
+    private static func port(of endpoint: String) -> Int? {
+        endpoint.lastIndex(of: ":").flatMap { Int(endpoint[endpoint.index(after: $0)...]) }
     }
 
     /// ps etime: [[dd-]hh:]mm:ss
@@ -95,12 +159,23 @@ enum Scanner {
     }
 
     static func descendants(of root: Int32) -> [Int32] {
-        var children: [Int32: [Int32]] = [:]
+        var parents: [Int32: Int32] = [:]
         for line in run("/bin/ps", ["-A", "-o", "pid=,ppid="]).split(separator: "\n") {
             let f = line.split(separator: " ")
             guard f.count == 2, let pid = Int32(f[0]), let ppid = Int32(f[1]) else { continue }
-            children[ppid, default: []].append(pid)
+            parents[pid] = ppid
         }
+        return descendants(of: root, childMap(parents))
+    }
+
+    private static func childMap(_ parents: [Int32: Int32]) -> [Int32: [Int32]] {
+        var children: [Int32: [Int32]] = [:]
+        for (pid, ppid) in parents { children[ppid, default: []].append(pid) }
+        for key in children.keys { children[key]?.sort() }
+        return children
+    }
+
+    private static func descendants(of root: Int32, _ children: [Int32: [Int32]]) -> [Int32] {
         var out: [Int32] = []
         var stack = [root]
         while let p = stack.popLast() {
@@ -132,6 +207,15 @@ enum Scanner {
     private static func executablePath(_ pid: Int32) -> String {
         var buf = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
         return proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 ? String(cString: buf) : ""
+    }
+
+    /// Activity Monitor's "Memory": excludes shared pages, so a process tree can be summed without double counting.
+    private static func footprintKB(_ pid: Int32) -> Int? {
+        var info = rusage_info_v2()
+        let ok = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V2, $0) }
+        }
+        return ok == 0 ? Int(info.ri_phys_footprint / 1024) : nil
     }
 
     private static func workingDirectory(_ pid: Int32) -> String {

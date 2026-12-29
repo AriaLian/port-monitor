@@ -1,6 +1,18 @@
 import AppKit
 import SwiftUI
 
+/// Shared column widths, so the sort header lines up with every row.
+enum Column {
+    static let port: CGFloat = 52
+    static let icon: CGFloat = 15
+    static let cpu: CGFloat = 50
+    static let memory: CGFloat = 62
+    static let age: CGFloat = 58
+    static let spacing: CGFloat = 8
+    /// Where a row's second line starts: under its name.
+    static let detailIndent = port + spacing + icon + spacing
+}
+
 struct ListView: View {
     @Bindable var store: Store
     @State private var contentHeight: CGFloat = 0
@@ -24,7 +36,7 @@ struct ListView: View {
                         if listener.isDev {
                             DevRow(listener: listener, store: store)
                         } else {
-                            OtherRow(listener: listener)
+                            OtherRow(listener: listener, store: store)
                         }
                     }
                     if !store.visibleParked.isEmpty {
@@ -39,7 +51,7 @@ struct ListView: View {
                             store.showOtherInAll.toggle()
                         }
                         if open {
-                            ForEach(others) { OtherRow(listener: $0) }
+                            ForEach(others) { OtherRow(listener: $0, store: store) }
                         }
                     }
                 }
@@ -53,7 +65,7 @@ struct ListView: View {
             Divider()
             footer
         }
-        .frame(width: 460)
+        .frame(width: 520)
         .background(WindowWatcher { store.isOpen = $0 })
         .background(
             Button("") { searchFocused = true }
@@ -110,13 +122,12 @@ struct ListView: View {
                 searchField
             }
             filterBar
-            // Column titles double as the sort control; widths match DevRow's columns.
-            HStack(spacing: 8) {
+            HStack(spacing: Column.spacing) {
                 sortButton(.port)
                 Spacer(minLength: 6)
-                sortButton(.cpu).frame(width: 48, alignment: .trailing)
-                sortButton(.memory).frame(width: 58, alignment: .trailing)
-                sortButton(.age).frame(width: 58, alignment: .trailing)
+                sortButton(.cpu).frame(width: Column.cpu, alignment: .trailing)
+                sortButton(.memory).frame(width: Column.memory, alignment: .trailing)
+                sortButton(.age).frame(width: Column.age, alignment: .trailing)
             }
             .font(.callout)
         }
@@ -236,15 +247,27 @@ struct SectionHeader: View {
 struct DevRow: View {
     let listener: Listener
     let store: Store
+    @State private var hovering = false
 
     var body: some View {
+        summary
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(hovering ? Color.primary.opacity(0.05) : .clear)
+            .onHover { hovering = $0 }
+    }
+
+    @ViewBuilder private var summary: some View {
         let l = listener
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 8) {
-                Text(verbatim: ":\(l.port)")
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: Column.spacing) {
+                Text(verbatim: "\(l.port)")
                     .font(.system(.body, design: .monospaced).weight(.semibold))
-                TechIcon(tech: l.tech)
+                    .frame(width: Column.port, alignment: .leading)
+                TechIcon(tech: l.tech, size: Column.icon)
+                // The details tooltip sits on the text only, so it never covers the buttons.
                 Text(l.name).lineLimit(1).truncationMode(.middle)
+                    .help(Format.tooltip(l))
                 if l.helperCount > 0 {
                     Text(verbatim: "+\(l.helperCount)")
                         .font(.caption).foregroundStyle(.secondary)
@@ -254,31 +277,45 @@ struct DevRow: View {
                 Spacer(minLength: 6)
                 Text(Format.cpu(l.cpu))
                     .foregroundStyle(store.isBusy(l) ? Color.orange : .secondary)
-                    .frame(width: 48, alignment: .trailing)
+                    .frame(width: Column.cpu, alignment: .trailing)
                 Text(Format.memory(l.rssKB))
                     .foregroundStyle(.secondary)
-                    .frame(width: 58, alignment: .trailing)
+                    .frame(width: Column.memory, alignment: .trailing)
                 Text(Format.age(l.elapsed))
                     .foregroundStyle(store.isOld(l) ? Color.orange : .secondary)
                     .fontWeight(store.isOld(l) ? .semibold : .regular)
-                    .frame(width: 58, alignment: .trailing)
+                    .frame(width: Column.age, alignment: .trailing)
             }
             .monospacedDigit()
             HStack(spacing: 6) {
                 Text(l.place)
-                    .font(.caption).foregroundStyle(.secondary)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle)
-                Text(verbatim: "· " + Format.connections(l.connections))
-                    .font(.caption).foregroundStyle(l.connections > 0 ? Color.primary : .secondary)
-                    .fixedSize()
+                    .help(Format.tooltip(l))
+                HStack(spacing: 2) {
+                    Image(systemName: "link")
+                    Text(verbatim: "\(l.connections)").monospacedDigit()
+                }
+                .foregroundStyle(l.connections > 0 ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
+                .fixedSize()
+                .help(Format.connections(l.connections))
+                .accessibilityLabel(Format.connections(l.connections))
                 Spacer(minLength: 6)
-                actions
+                // The hidden copy reserves room for the widest button name, so the project name
+                // keeps its width when a button spells out its name.
+                ZStack(alignment: .trailing) {
+                    if store.stopStates[l.id] == nil { ActionButtonsReserve().hidden() }
+                    HStack(spacing: 6) { actions }
+                        .opacity(hovering || store.stopStates[l.id] != nil ? 1 : 0.6)
+                }
+                .buttonStyle(.bordered).controlSize(.small)
+                .fixedSize()
+                .layoutPriority(1)
             }
+            .font(.caption)
+            .frame(minHeight: 22)
+            .padding(.leading, Column.detailIndent)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .contentShape(Rectangle())
-        .help(Format.tooltip(l))
     }
 
     @ViewBuilder private var actions: some View {
@@ -286,36 +323,60 @@ struct DevRow: View {
         switch store.stopStates[l.id] {
         case .confirming(let helpers, let later):
             Text(verbatim: helpers > 0 ? "SIGTERM pid \(l.pid) + \(helpers) child\(helpers == 1 ? "" : "ren")?" : "SIGTERM pid \(l.pid)?")
-                .font(.caption)
             Button("Cancel") { store.cancelStop(l) }.controlSize(.small)
             Button(later ? "Stop for later" : "Stop") { store.confirmStop(l, later: later) }
                 .controlSize(.small).buttonStyle(.borderedProminent).tint(later ? .accentColor : .red)
         case .stopping:
             ProgressView().controlSize(.mini)
-            Text("Stopping…").font(.caption).foregroundStyle(.secondary)
+            Text("Stopping…").foregroundStyle(.secondary)
         case .stillRunning:
-            Text("Still listening after SIGTERM").font(.caption).foregroundStyle(.orange)
+            Text("Still listening after SIGTERM").foregroundStyle(.orange)
             Button("Retry") { store.requestStop(l, later: false) }.controlSize(.small)
         case .failed(let message):
-            Text("Stop failed: \(message)").font(.caption).foregroundStyle(.red).lineLimit(1)
+            Text("Stop failed: \(message)").foregroundStyle(.red).lineLimit(1)
         case nil:
-            Button {
+            ActionButton(title: "Open", symbol: "safari") {
                 NSWorkspace.shared.open(URL(string: "http://localhost:\(l.port)")!)
-            } label: {
-                Image(systemName: "safari")
             }
-            .buttonStyle(.borderless).help(String("Open http://localhost:\(l.port)"))
-            Button {
+            ActionButton(title: "Finder", symbol: "folder") {
                 NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: l.cwd)
-            } label: {
-                Image(systemName: "folder")
             }
-            .buttonStyle(.borderless).help(String("Reveal \(l.cwd) in Finder"))
-            Button("Later") { store.requestStop(l, later: true) }
-                .controlSize(.small)
-                .help("Stop now and keep it under Stopped for later, to start again with the same command")
-            Button("Stop") { store.requestStop(l, later: false) }.controlSize(.small)
+            ActionButton(title: "Later", symbol: "pause.circle") { store.requestStop(l, later: true) }
+            ActionButton(title: "Stop", symbol: "stop.circle") { store.requestStop(l, later: false) }
+                .tint(.red)
         }
+    }
+}
+
+/// A row button shown as its icon; it spells out its name while the pointer is on it.
+struct ActionButton: View {
+    let title: String
+    let symbol: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: symbol)
+                if hovering { Text(title) }
+            }
+        }
+        .onHover { hovering = $0 }
+        .accessibilityLabel(title)
+    }
+}
+
+/// The row's four buttons with the longest name ("Finder") spelled out; only used for its size.
+struct ActionButtonsReserve: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            Button {} label: { Image(systemName: "safari") }
+            Button {} label: { HStack(spacing: 4) { Image(systemName: "folder"); Text("Finder") } }
+            Button {} label: { Image(systemName: "pause.circle") }
+            Button {} label: { Image(systemName: "stop.circle") }
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -325,14 +386,18 @@ struct ParkedRow: View {
 
     var body: some View {
         let s = server
-        HStack(spacing: 8) {
-            Text(verbatim: ":\(s.port)").font(.system(.body, design: .monospaced).weight(.semibold))
-            TechIcon(tech: s.tech).opacity(0.6)
+        HStack(spacing: Column.spacing) {
+            Text(verbatim: "\(s.port)")
+                .font(.system(.body, design: .monospaced).weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: Column.port, alignment: .leading)
+            TechIcon(tech: s.tech, size: Column.icon).opacity(0.6)
             VStack(alignment: .leading, spacing: 1) {
                 Text(s.name).lineLimit(1).truncationMode(.middle)
                 Text("\(s.place) · stopped \(Format.age(-s.stoppedAt.timeIntervalSinceNow)) ago")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
+            .help(String("\(s.command)\n\ncwd: \(s.cwd)\nlog: \(s.logPath)"))
             Spacer(minLength: 6)
             switch store.startStates[s.id] {
             case .starting:
@@ -348,16 +413,14 @@ struct ParkedRow: View {
                 .buttonStyle(.borderless).help(String("Open \(s.logPath)"))
                 Button("Retry") { store.start(s) }.controlSize(.small)
             case nil:
-                Button("Start") { store.start(s) }
+                Button { store.start(s) } label: { Label("Start", systemImage: "play.fill") }
                     .controlSize(.small).buttonStyle(.borderedProminent)
             }
             Button { store.forget(s) } label: { Image(systemName: "xmark") }
                 .buttonStyle(.borderless).help("Forget")
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .contentShape(Rectangle())
-        .help(String("\(s.command)\n\ncwd: \(s.cwd)\nlog: \(s.logPath)"))
+        .padding(.vertical, 5)
     }
 }
 
@@ -366,9 +429,12 @@ struct FreedRow: View {
     let store: Store
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Column.spacing) {
+            Text(verbatim: "\(freed.port)")
+                .font(.system(.body, design: .monospaced).weight(.semibold))
+                .frame(width: Column.port, alignment: .leading)
             Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-            Text(verbatim: ":\(freed.port)").font(.system(.body, design: .monospaced).weight(.semibold))
+                .frame(width: Column.icon)
             Text("freed").foregroundStyle(.green)
             Text("\(freed.name) · \(freed.place)")
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -384,12 +450,13 @@ struct FreedRow: View {
 
 struct OtherRow: View {
     let listener: Listener
+    let store: Store
 
     var body: some View {
         let l = listener
-        HStack(spacing: 8) {
-            Text(verbatim: ":\(l.port)").font(.system(.caption, design: .monospaced))
-                .frame(width: 52, alignment: .leading)
+        HStack(spacing: Column.spacing) {
+            Text(verbatim: "\(l.port)").font(.system(.caption, design: .monospaced))
+                .frame(width: Column.port, alignment: .leading)
             Group {
                 if l.tech.slug != nil {
                     TechIcon(tech: l.tech, size: 13)
@@ -397,13 +464,13 @@ struct OtherRow: View {
                     Image(nsImage: AppIcon.image(for: l.executable)).resizable().frame(width: 15, height: 15)
                 }
             }
-            .frame(width: 15)
+            .frame(width: Column.icon)
             Text(l.name).font(.caption).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 6)
             Group {
-                Text(Format.cpu(l.cpu)).frame(width: 48, alignment: .trailing)
-                Text(Format.memory(l.rssKB)).frame(width: 58, alignment: .trailing)
-                Text(Format.age(l.elapsed)).frame(width: 58, alignment: .trailing)
+                Text(Format.cpu(l.cpu)).frame(width: Column.cpu, alignment: .trailing)
+                Text(Format.memory(l.rssKB)).frame(width: Column.memory, alignment: .trailing)
+                Text(Format.age(l.elapsed)).frame(width: Column.age, alignment: .trailing)
             }
             .font(.caption).foregroundStyle(.secondary)
         }

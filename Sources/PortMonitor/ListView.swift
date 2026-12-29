@@ -4,6 +4,7 @@ import SwiftUI
 struct ListView: View {
     @Bindable var store: Store
     @State private var contentHeight: CGFloat = 0
+    @FocusState private var searchFocused: Bool
 
     // The menu bar panel gives a ScrollView only its minimum height, so size it to the measured rows.
     private var listHeight: CGFloat {
@@ -18,17 +19,18 @@ struct ListView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(store.freed) { FreedRow(freed: $0, store: store) }
-                    if store.dev.isEmpty && store.freed.isEmpty {
-                        Text(store.lastScan == nil ? "Scanning…" : "No dev servers listening")
+                    if store.visibleDev.isEmpty && store.freed.isEmpty {
+                        Text(store.lastScan == nil ? "Scanning…"
+                             : store.query.isEmpty ? "No dev servers listening" : "No dev servers match “\(store.query)”")
                             .foregroundStyle(.secondary)
                             .padding(12)
                     }
-                    ForEach(store.dev) { listener in
+                    ForEach(store.visibleDev) { listener in
                         DevRow(listener: listener, store: store)
                         Divider().padding(.leading, 12)
                     }
-                    if !store.parked.isEmpty { parkedSection }
-                    otherSection
+                    if !store.visibleParked.isEmpty { parkedSection }
+                    if !store.visibleOther.isEmpty { otherSection }
                 }
                 .background(GeometryReader { proxy in
                     Color.clear.preference(key: ContentHeightKey.self, value: proxy.size.height)
@@ -41,13 +43,22 @@ struct ListView: View {
         }
         .frame(width: 460)
         .background(WindowWatcher { store.isOpen = $0 })
+        .background(
+            Button("") { searchFocused = true }
+                .keyboardShortcut("k", modifiers: .command)
+                .opacity(0)
+        )
     }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Dev servers").font(.headline)
-                Text("\(store.dev.count)").font(.headline).foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                HStack {
+                    Text("Dev servers").font(.headline)
+                    Text("\(store.dev.count)").font(.headline).foregroundStyle(.secondary)
+                }
+                .fixedSize()
+                searchField
             }
             // Column titles double as the sort control; widths match DevRow's columns.
             HStack(spacing: 8) {
@@ -81,24 +92,56 @@ struct ListView: View {
         .help(String(active ? "Click to reverse" : "Sort by \(key.rawValue)"))
     }
 
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            // Own placeholder: a plain TextField's prompt draws near full strength.
+            TextField("", text: $store.query)
+                .textFieldStyle(.plain)
+                .focused($searchFocused)
+                .onExitCommand { store.query = "" }
+                .overlay(alignment: .leading) {
+                    if store.query.isEmpty {
+                        Text("Search ports, processes, projects, PIDs")
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                            .allowsHitTesting(false)
+                    }
+                }
+            if store.query.isEmpty {
+                Text("⌘K")
+                    .font(.caption).foregroundStyle(.tertiary)
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(.quaternary))
+            } else {
+                Button { store.query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.borderless).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.06)))
+    }
+
     private var parkedSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Stopped for later (\(store.parked.count))")
+            Text("Stopped for later (\(store.visibleParked.count))")
                 .font(.subheadline).foregroundStyle(.secondary)
                 .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 2)
-            ForEach(store.parked) { ParkedRow(server: $0, store: store) }
+            ForEach(store.visibleParked) { ParkedRow(server: $0, store: store) }
             Divider().padding(.leading, 12).padding(.top, 4)
         }
     }
 
     private var otherSection: some View {
-        DisclosureGroup(isExpanded: $store.showOther) {
+        // A search opens it, so matches are not hidden behind the fold.
+        DisclosureGroup(isExpanded: Binding(get: { store.showOther || !store.query.isEmpty }, set: { store.showOther = $0 })) {
             VStack(alignment: .leading, spacing: 2) {
-                ForEach(store.other) { OtherRow(listener: $0) }
+                ForEach(store.visibleOther) { OtherRow(listener: $0) }
             }
             .padding(.top, 4)
         } label: {
-            Text("Other listeners (\(store.other.count))").foregroundStyle(.secondary)
+            Text("Other listeners (\(store.visibleOther.count))").foregroundStyle(.secondary)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

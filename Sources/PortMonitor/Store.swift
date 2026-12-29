@@ -93,6 +93,23 @@ final class Store {
     }
 
     var other: [Listener] { listeners.filter { !$0.isDev }.sorted { $0.port < $1.port } }
+
+    // MARK: search
+
+    var query = ""
+
+    private func matches(_ fields: [String]) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return q.isEmpty || fields.contains { $0.lowercased().contains(q) }
+    }
+
+    private func matches(_ l: Listener) -> Bool {
+        matches([String(l.port), String(l.pid), l.name, l.place, l.command, l.tech.slug ?? ""])
+    }
+
+    var visibleDev: [Listener] { dev.filter(matches) }
+    var visibleParked: [StoppedServer] { parked.filter { matches([String($0.port), $0.name, $0.place, $0.command]) } }
+    var visibleOther: [Listener] { other.filter(matches) }
     var warning: Bool { dev.contains { isOld($0) || isBusy($0) } }
     func isOld(_ l: Listener) -> Bool { l.elapsed > Self.ageLimit }
     func isBusy(_ l: Listener) -> Bool { l.cpu >= Self.cpuLimit }

@@ -6,6 +6,7 @@ A macOS 14+ menu bar app that lists local TCP listeners, so forgotten dev server
 - One row per port: process, CPU, memory, age, and the working directory as `repo / worktree`; hover a row for the full command.
 - CPU and memory are the listener plus its child processes (`+N`, e.g. esbuild); memory is the phys footprint Activity Monitor shows, so shared pages are not counted twice. Hover lists each process.
 - Each row shows its established connections and, on hover, which local apps hold them (an open tab keeps a vite HMR socket; `http.server` and API backends are usually at 0 even in use).
+- Chrome started with `--headless` or `--remote-debugging-port` (e.g. Puppeteer) is listed as a dev row, with its renderer and GPU processes summed.
 - Stop sends SIGTERM to the listener and its child processes after a confirm, and shows the port as freed.
 - Later does the same, but first records the listener's exact argv, cwd and PATH under "Stopped for later" (`~/Library/Application Support/PortMonitor/stopped.json`); Start runs it again, detached, with output in `~/Library/Logs/PortMonitor/port-<port>.log`. Only servers stopped with Later are kept.
 - VS Code, Claude, apps under `/Applications`, system processes and other users' processes are listed under "Other listeners", without Stop.

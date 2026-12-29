@@ -63,11 +63,11 @@ enum Scanner {
             let clientSides = conns.filter { $0.remotePort == s.port && $0.remoteIsLocal && !pids.contains($0.pid) }
             return Listener(
                 pid: s.pid, port: s.port, address: s.address,
-                name: usage.first?.name ?? "?", uid: p.uid,
+                name: p.command.contains("--headless") ? "Headless Chrome" : usage.first?.name ?? "?", uid: p.uid,
                 processes: usage, elapsed: p.elapsed,
                 command: p.command, executable: exe(s.pid), cwd: cwd,
                 place: shortPath(cwd),
-                isDev: isDev(uid: p.uid, exe: exe(s.pid), cwd: cwd),
+                isDev: isDev(uid: p.uid, exe: exe(s.pid), cwd: cwd, command: p.command),
                 connections: accepted.count,
                 clients: Dictionary(clientSides.map { (appName($0.name), 1) }, uniquingKeysWith: +))
         }
@@ -231,8 +231,15 @@ enum Scanner {
 
     private static let home = NSHomeDirectory()
 
-    private static func isDev(uid: uid_t, exe: String, cwd: String) -> Bool {
-        if uid != getuid() || cwd.isEmpty || cwd == "/" { return false }
+    /// Chrome started by a script (Puppeteer, a test runner) rather than by hand.
+    static func isAutomationBrowser(_ command: String) -> Bool {
+        command.contains("--headless") || command.contains("--remote-debugging-port")
+    }
+
+    private static func isDev(uid: uid_t, exe: String, cwd: String, command: String) -> Bool {
+        if uid != getuid() { return false }
+        if isAutomationBrowser(command) { return true }
+        if cwd.isEmpty || cwd == "/" { return false }
         let systemPrefixes = ["/Applications/", home + "/Applications/", "/System/", "/usr/libexec/", "/usr/sbin/", "/Library/Apple/"]
         if systemPrefixes.contains(where: exe.hasPrefix) { return false }
         if (exe as NSString).lastPathComponent == "claude" || exe.contains("/.vscode/extensions/") { return false }

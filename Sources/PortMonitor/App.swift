@@ -17,7 +17,9 @@ struct PortMonitorApp: App {
             print("login item: \(SMAppService.mainApp.status.rawValue) (0 notRegistered, 1 enabled, 2 requiresApproval, 3 notFound)")
             exit(0)
         }
-        let store = Store()
+        let demo = CommandLine.arguments.contains("--demo")
+        let store = Store(demo: demo)
+        if demo { Snapshot.fillDemo(store) }
         _store = State(initialValue: store)
         AppDelegate.store = store
     }

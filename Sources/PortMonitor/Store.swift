@@ -42,7 +42,7 @@ final class Store {
     var ascending = true
     var stopStates: [String: StopState] = [:]
     var freed: [FreedPort] = []
-    var parked: [StoppedServer] = Launcher.load() { didSet { Launcher.save(parked) } }
+    var parked: [StoppedServer] = Launcher.load() { didSet { if !demo { Launcher.save(parked) } } }
     var startStates: [UUID: StartState] = [:]
     var lastScan: Date?
     var showOther = false
@@ -57,8 +57,13 @@ final class Store {
 
     private var loop: Task<Void, Never>?
     private var scanning = false
+    /// Sample data for README screenshots: no scanning, nothing saved.
+    private let demo: Bool
 
-    init() { restartLoop() }
+    init(demo: Bool = false) {
+        self.demo = demo
+        restartLoop()
+    }
 
     var dev: [Listener] {
         let rows = listeners.filter(\.isDev)
@@ -94,6 +99,7 @@ final class Store {
 
     private func restartLoop() {
         loop?.cancel()
+        guard !demo else { return }
         loop = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }

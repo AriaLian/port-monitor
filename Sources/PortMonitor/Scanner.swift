@@ -261,9 +261,10 @@ enum Scanner {
         return lower
     }
 
-    /// ~/Projects/<repo>/.../worktrees/<name>/... -> "repo / name"
+    /// ~/Projects/<repo>/.../worktrees/<name>/... -> "repo / name"; the folder is the `projectsDir` default.
     static func shortPath(_ path: String) -> String {
-        let projects = home + "/Projects/"
+        let dir = UserDefaults.standard.string(forKey: "projectsDir") ?? "~/Projects"
+        let projects = (dir as NSString).expandingTildeInPath + "/"
         guard path.hasPrefix(projects) else {
             return path.hasPrefix(home) ? "~" + path.dropFirst(home.count) : path
         }

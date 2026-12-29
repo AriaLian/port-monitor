@@ -248,15 +248,26 @@ struct DevRow: View {
     let listener: Listener
     let store: Store
     @State private var hovering = false
+    private var expanded: Bool { store.expanded.contains(listener.id) }
 
     var body: some View {
-        summary
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5)
-            .background(hovering ? Color.primary.opacity(0.05) : .clear)
-            .onHover { hovering = $0 }
+        let l = listener
+        VStack(alignment: .leading, spacing: 2) {
+            summary
+                .contentShape(Rectangle())
+                .onTapGesture { store.toggleExpanded(l.id) }
+            if expanded {
+                DetailsView(listener: l)
+                    .padding(.top, 4)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(hovering || expanded ? Color.primary.opacity(0.05) : .clear)
+        .onHover { hovering = $0 }
     }
 
+    // Details open on click rather than as a tooltip: a tooltip lingers and covers the next row's buttons.
     @ViewBuilder private var summary: some View {
         let l = listener
         VStack(alignment: .leading, spacing: 2) {
@@ -265,14 +276,17 @@ struct DevRow: View {
                     .font(.system(.body, design: .monospaced).weight(.semibold))
                     .frame(width: Column.port, alignment: .leading)
                 TechIcon(tech: l.tech, size: Column.icon)
-                // The details tooltip sits on the text only, so it never covers the buttons.
                 Text(l.name).lineLimit(1).truncationMode(.middle)
-                    .help(Format.tooltip(l))
                 if l.helperCount > 0 {
                     Text(verbatim: "+\(l.helperCount)")
                         .font(.caption).foregroundStyle(.secondary)
                         .padding(.horizontal, 4)
                         .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
+                }
+                if hovering || expanded {
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.tertiary)
                 }
                 Spacer(minLength: 6)
                 Text(Format.cpu(l.cpu))
@@ -291,7 +305,6 @@ struct DevRow: View {
                 Text(l.place)
                     .foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle)
-                    .help(Format.tooltip(l))
                 HStack(spacing: 2) {
                     Image(systemName: "link")
                     Text(verbatim: "\(l.connections)").monospacedDigit()
@@ -348,6 +361,54 @@ struct DevRow: View {
     }
 }
 
+/// A details line that acts on click; on hover it highlights and names its action at the right.
+/// The hint floats over room reserved at text height (`widestHint`), so showing it changes neither
+/// the line's wrapping nor its height (an SF Symbol is taller than caption text).
+struct ClickableLine<Content: View>: View {
+    let hint: String
+    let hintSymbol: String
+    var widestHint: String? = nil
+    let action: () -> Void
+    @ViewBuilder let content: Content
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                content.frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 4) {
+                    Color.clear.frame(width: 14, height: 1)
+                    Text(widestHint ?? hint)
+                }
+                .hidden()
+                .fixedSize()
+                .overlay(alignment: .trailing) {
+                    if hovering {
+                        HStack(spacing: 4) {
+                            Image(systemName: hintSymbol).imageScale(.small)
+                            Text(hint)
+                        }
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                    }
+                }
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: 4).fill(hovering ? Color.primary.opacity(0.07) : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, -4)
+        .onHover { inside in
+            hovering = inside
+            if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+        }
+        // Collapsing the row under the pointer sends no exit, which would leave the hand cursor stuck.
+        .onDisappear { if hovering { NSCursor.pop() } }
+    }
+}
+
 /// A row button shown as its icon; it spells out its name while the pointer is on it.
 struct ActionButton: View {
     let title: String
@@ -396,8 +457,11 @@ struct ParkedRow: View {
                 Text(s.name).lineLimit(1).truncationMode(.middle)
                 Text("\(s.place) · stopped \(Format.age(-s.stoppedAt.timeIntervalSinceNow)) ago")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Text(s.command)
+                    .font(.system(.caption2, design: .monospaced)).foregroundStyle(.tertiary)
+                    .lineLimit(1).truncationMode(.middle)
+                    .textSelection(.enabled)
             }
-            .help(String("\(s.command)\n\ncwd: \(s.cwd)\nlog: \(s.logPath)"))
             Spacer(minLength: 6)
             switch store.startStates[s.id] {
             case .starting:
@@ -451,10 +515,28 @@ struct FreedRow: View {
 struct OtherRow: View {
     let listener: Listener
     let store: Store
+    @State private var hovering = false
+    private var expanded: Bool { store.expanded.contains(listener.id) }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            summary
+                .contentShape(Rectangle())
+                .onTapGesture { store.toggleExpanded(listener.id) }
+            if expanded {
+                DetailsView(listener: listener)
+                    .padding(.vertical, 4)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 3)
+        .background(hovering || expanded ? Color.primary.opacity(0.05) : .clear)
+        .onHover { hovering = $0 }
+    }
+
+    private var summary: some View {
         let l = listener
-        HStack(spacing: Column.spacing) {
+        return HStack(spacing: Column.spacing) {
             Text(verbatim: "\(l.port)").font(.system(.caption, design: .monospaced))
                 .frame(width: Column.port, alignment: .leading)
             Group {
@@ -475,9 +557,77 @@ struct OtherRow: View {
             .font(.caption).foregroundStyle(.secondary)
         }
         .monospacedDigit()
-        .padding(.horizontal, 12)
-        .padding(.vertical, 3)
-        .help(Format.tooltip(l))
+    }
+}
+
+/// Shown when a row is clicked: the finer version of what the row already says (full command and path,
+/// start time, bind address and peers, per-process split), never the same values again.
+struct DetailsView: View {
+    let listener: Listener
+    @State private var copied = false
+
+    var body: some View {
+        let l = listener
+        VStack(alignment: .leading, spacing: 5) {
+            ClickableLine(hint: copied ? "Copied" : "Copy", hintSymbol: copied ? "checkmark" : "doc.on.doc", widestHint: "Copied") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(l.command, forType: .string)
+                copied = true
+                Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+            } content: {
+                Text(l.command)
+                    .font(.system(.caption, design: .monospaced))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ClickableLine(hint: "Show in Finder", hintSymbol: "arrow.up.forward.app") {
+                NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: l.cwd)
+            } content: {
+                detail("folder", l.cwd)
+            }
+            detail("clock", "Started " + Date(timeIntervalSinceNow: -l.elapsed).formatted(date: .abbreviated, time: .shortened))
+            detail("network", binding + clients)
+            if l.helperCount == 0 {
+                detail("number", "pid \(l.pid)")
+            } else {
+                ForEach(Array(l.processes.enumerated()), id: \.element.pid) { i, p in
+                    HStack(spacing: 6) {
+                        Image(systemName: i == 0 ? "cpu" : "arrow.turn.down.right")
+                            .foregroundStyle(.tertiary).frame(width: 12)
+                        Text(verbatim: p.name).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 6)
+                        Text(verbatim: "pid \(p.pid)")
+                        Text(Format.cpu(p.cpu)).frame(width: Column.cpu, alignment: .trailing)
+                        Text(Format.memory(p.rssKB)).frame(width: Column.memory, alignment: .trailing)
+                    }
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                }
+            }
+        }
+        .font(.caption)
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.05)))
+    }
+
+    private var binding: String {
+        switch listener.address {
+        case "*", "0.0.0.0", "[::]": return "Bound to all interfaces, reachable from your network"
+        case "127.0.0.1", "[::1]", "localhost": return "Bound to \(listener.address), this Mac only"
+        default: return "Bound to \(listener.address)"
+        }
+    }
+
+    private var clients: String {
+        let who = listener.clients.sorted { $0.key < $1.key }.map { "\($0.key) (\($0.value))" }
+        return who.isEmpty ? "" : " · connected from " + who.joined(separator: ", ")
+    }
+
+    private func detail(_ symbol: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: symbol).foregroundStyle(.tertiary).frame(width: 12)
+            Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 
@@ -489,19 +639,6 @@ private struct ContentHeightKey: PreferenceKey {
 enum Format {
     static func connections(_ n: Int) -> String {
         n == 0 ? "no connections" : n == 1 ? "1 connection" : "\(n) connections"
-    }
-
-    static func tooltip(_ l: Listener) -> String {
-        var lines = [l.command, "", "cwd: \(l.cwd)", "\(l.address):\(l.port) · \(connections(l.connections))"]
-        if !l.clients.isEmpty {
-            let who = l.clients.sorted { $0.key < $1.key }.map { "\($0.key) (\($0.value))" }.joined(separator: ", ")
-            lines.append("from \(who)")
-        }
-        lines.append("")
-        for (i, p) in l.processes.enumerated() {
-            lines.append("\(i == 0 ? "" : "  ↳ ")\(p.name)  pid \(p.pid)  \(cpu(p.cpu))  \(memory(p.rssKB))")
-        }
-        return lines.joined(separator: "\n")
     }
 
     static func cpu(_ v: Double) -> String { String(format: "%.1f%%", v) }

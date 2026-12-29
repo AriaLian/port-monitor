@@ -109,6 +109,12 @@ final class Store {
 
     var query = ""
     var filter: ListFilter = .all
+    /// Rows showing their details (Listener.id).
+    var expanded: Set<String> = []
+
+    func toggleExpanded(_ id: String) {
+        if expanded.contains(id) { expanded.remove(id) } else { expanded.insert(id) }
+    }
 
     private func matches(_ fields: [String]) -> Bool {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()

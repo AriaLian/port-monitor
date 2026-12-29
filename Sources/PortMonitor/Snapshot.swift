@@ -49,6 +49,15 @@ enum Snapshot {
         writeIcon(store, "\(dir)/menubar-icon.png")
         await shoot(host, "\(dir)/panel.png")
 
+        // One row with helpers and one without, to check both detail layouts.
+        let single = store.visibleRows.first { $0.helperCount == 0 }
+        let tree = store.visibleRows.first { $0.helperCount > 0 }
+        if single != nil || tree != nil {
+            store.expanded = Set([single?.id, tree?.id].compactMap { $0 })
+            await shoot(host, "\(dir)/panel-expanded.png")
+            store.expanded = []
+        }
+
         store.filter = .other
         await shoot(host, "\(dir)/panel-other.png")
         fflush(stdout)

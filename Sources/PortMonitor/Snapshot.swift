@@ -9,7 +9,7 @@ enum Snapshot {
         let mb = 1024
         // CPU and memory are split 80/20 between the listener and its helpers.
         func row(_ port: Int, _ name: String, _ place: String, _ tech: Tech, cpu: Double, mem: Int, hours: Double, helpers: [String] = [],
-                 connections: Int = 0, clients: [String: Int] = [:], dev: Bool = true, pid: Int32) -> Listener {
+                 peers: [Peer] = [], dev: Bool = true, pid: Int32) -> Listener {
             let share = helpers.isEmpty ? 1.0 : 0.8
             let procs = [ProcessUsage(pid: pid, name: name, cpu: cpu * share, rssKB: Int(Double(mem * mb) * share))]
                 + helpers.enumerated().map {
@@ -18,11 +18,17 @@ enum Snapshot {
                 }
             return Listener(pid: pid, port: port, address: "127.0.0.1", name: name, uid: getuid(), processes: procs,
                             elapsed: hours * 3600, command: name, executable: "", cwd: "~/Projects/" + place, place: place,
-                            isDev: dev, connections: connections, clients: clients, tech: tech)
+                            isDev: dev, peers: peers, tech: tech)
         }
+        let safari = "/Applications/Safari.app/Contents/MacOS/Safari"
+        let storefrontPeers = [
+            Peer(host: "127.0.0.1", port: 61273, pid: 812, app: "Safari", executable: safari, isLocal: true),
+            Peer(host: "127.0.0.1", port: 61290, pid: 812, app: "Safari", executable: safari, isLocal: true),
+            Peer(host: "192.168.1.23", port: 52110, pid: nil, app: nil, executable: "", isLocal: false),
+        ]
         store.listeners = [
             row(3000, "node next", "storefront", .next, cpu: 1.2, mem: 310, hours: 2.2, helpers: ["next-server"],
-                connections: 2, clients: ["Safari": 2], pid: 4101),
+                peers: storefrontPeers, pid: 4101),
             row(5173, "node vite", "storefront / feature-login", .vite, cpu: 0, mem: 96, hours: 76, helpers: ["esbuild"], pid: 4210),
             row(8000, "python -m http.server", "docs-site", .python, cpu: 0, mem: 12, hours: 314, pid: 4302),
             row(8080, "api-server", "inventory-api", .go, cpu: 64, mem: 140, hours: 1.1, pid: 4405),

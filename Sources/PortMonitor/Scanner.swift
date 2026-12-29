@@ -16,14 +16,27 @@ struct Listener: Identifiable, Hashable {
     let cwd: String
     let place: String
     let isDev: Bool
-    /// Established connections accepted on this port, and the local processes on the other end.
-    let connections: Int
-    let clients: [String: Int]
+    /// Established connections accepted on this port, one per client socket.
+    let peers: [Peer]
     let tech: Tech
 
+    var connections: Int { peers.count }
+    /// Client apps on this Mac and how many connections each holds.
+    var clients: [String: Int] { Dictionary(peers.compactMap { $0.app }.map { ($0, 1) }, uniquingKeysWith: +) }
     var cpu: Double { processes.reduce(0) { $0 + $1.cpu } }
     var rssKB: Int { processes.reduce(0) { $0 + $1.rssKB } }
     var helperCount: Int { processes.count - 1 }
+}
+
+/// The client end of one accepted connection: its address, and its process when it runs on this Mac.
+struct Peer: Hashable {
+    let host: String
+    let port: Int
+    let pid: Int32?
+    let app: String?
+    let executable: String
+    /// False for a connection from another device.
+    let isLocal: Bool
 }
 
 struct ProcessUsage: Hashable {
@@ -62,7 +75,14 @@ enum Scanner {
             let pids = Set(tree)
             let dev = isDev(uid: p.uid, exe: exe(s.pid), cwd: cwd, command: p.command)
             let accepted = conns.filter { pids.contains($0.pid) && $0.localPort == s.port }
-            let clientSides = conns.filter { $0.remotePort == s.port && $0.remoteIsLocal && !pids.contains($0.pid) }
+            let peers = accepted.map { a -> Peer in
+                // The client's own socket, if it is on this Mac: its local port is our remote port.
+                let client = conns.first { $0.localPort == a.remotePort && $0.remotePort == s.port && !pids.contains($0.pid) }
+                return Peer(host: a.remoteHost, port: a.remotePort, pid: client?.pid, app: client.map { appName($0.name) },
+                            executable: client.map { exe($0.pid) } ?? "",
+                            isLocal: client != nil || loopback.contains(a.remoteHost))
+            }
+            .sorted { ($0.app ?? $0.host, $0.port) < ($1.app ?? $1.host, $1.port) }
             return Listener(
                 pid: s.pid, port: s.port, address: s.address,
                 name: p.command.contains("--headless") ? "Headless Chrome" : usage.first?.name ?? "?", uid: p.uid,
@@ -70,8 +90,7 @@ enum Scanner {
                 command: p.command, executable: exe(s.pid), cwd: cwd,
                 place: shortPath(cwd),
                 isDev: dev,
-                connections: accepted.count,
-                clients: Dictionary(clientSides.map { (appName($0.name), 1) }, uniquingKeysWith: +),
+                peers: peers,
                 tech: Tech.detect(executable: exe(s.pid), command: p.command, sniff: dev))
         }
     }
@@ -115,7 +134,8 @@ enum Scanner {
         return map
     }
 
-    private struct Connection { let pid: Int32; let name: String; let localPort: Int; let remotePort: Int; let remoteIsLocal: Bool }
+    private struct Connection { let pid: Int32; let name: String; let localPort: Int; let remoteHost: String; let remotePort: Int }
+    private static let loopback: Set<String> = ["127.0.0.1", "[::1]", "localhost"]
 
     private static func establishedConnections() -> [Connection] {
         let text = run("/usr/sbin/lsof", ["-nP", "-iTCP", "-sTCP:ESTABLISHED", "-Fpcn", "-w"])
@@ -131,9 +151,8 @@ enum Scanner {
             case "n":
                 let ends = value.components(separatedBy: "->")
                 guard ends.count == 2, let local = port(of: ends[0]), let remote = port(of: ends[1]) else { continue }
-                let host = ends[1][..<(ends[1].lastIndex(of: ":") ?? ends[1].endIndex)]
-                let isLocal = ["127.0.0.1", "[::1]", "localhost"].contains(String(host))
-                result.append(Connection(pid: pid, name: name, localPort: local, remotePort: remote, remoteIsLocal: isLocal))
+                let host = String(ends[1][..<(ends[1].lastIndex(of: ":") ?? ends[1].endIndex)])
+                result.append(Connection(pid: pid, name: name, localPort: local, remoteHost: host, remotePort: remote))
             default: break
             }
         }

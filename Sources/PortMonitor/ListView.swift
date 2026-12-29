@@ -585,7 +585,9 @@ struct DetailsView: View {
                 detail("folder", l.cwd)
             }
             detail("clock", "Started " + Date(timeIntervalSinceNow: -l.elapsed).formatted(date: .abbreviated, time: .shortened))
-            detail("network", binding + clients)
+            detail("network", binding + (l.peers.isEmpty ? " · no connections" : ""))
+            ForEach(l.peers, id: \.self) { PeerLine(peer: $0) }
+                .padding(.leading, 18)
             if l.helperCount == 0 {
                 detail("number", "pid \(l.pid)")
             } else {
@@ -618,16 +620,38 @@ struct DetailsView: View {
         }
     }
 
-    private var clients: String {
-        let who = listener.clients.sorted { $0.key < $1.key }.map { "\($0.key) (\($0.value))" }
-        return who.isEmpty ? "" : " · connected from " + who.joined(separator: ", ")
-    }
-
     private func detail(_ symbol: String, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: symbol).foregroundStyle(.tertiary).frame(width: 12)
             Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// One connection in the details: the client app and pid on this Mac, or the other device's address.
+struct PeerLine: View {
+    let peer: Peer
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if peer.app != nil {
+                Image(nsImage: AppIcon.image(for: peer.executable)).resizable().frame(width: 12, height: 12)
+            } else {
+                Image(systemName: peer.isLocal ? "desktopcomputer" : "wifi")
+                    .foregroundStyle(peer.isLocal ? Color.secondary : Color.orange)
+                    .frame(width: 12)
+            }
+            Text(peer.app ?? (peer.isLocal ? "This Mac" : "Another device"))
+                .foregroundStyle(.secondary).lineLimit(1)
+            if let pid = peer.pid {
+                Text(verbatim: "pid \(pid)").foregroundStyle(.tertiary)
+            }
+            Spacer(minLength: 6)
+            Text(verbatim: "\(peer.host):\(peer.port)")
+                .font(.system(.caption, design: .monospaced))
+                .foregroundStyle(peer.isLocal ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Color.orange))
+        }
+        .monospacedDigit()
     }
 }
 

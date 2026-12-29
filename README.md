@@ -1,36 +1,61 @@
 # Port Monitor
 
-A macOS 14+ menu bar app that lists local TCP listeners, so forgotten dev servers are easy to spot and stop.
+A tiny macOS menu bar app that shows which dev servers are listening on your ports, what they cost, and lets you stop them.
 
-- The menu bar shows the number of dev listeners and turns orange when one has run for more than 2 days or uses 50% CPU or more.
-- One row per port: process, CPU, memory, age, and the working directory as `repo / worktree`; hover a row for the full command.
-- CPU and memory are the listener plus its child processes (`+N`, e.g. esbuild); memory is the phys footprint Activity Monitor shows, so shared pages are not counted twice. Hover lists each process.
-- Each row shows its established connections and, on hover, which local apps hold them (an open tab keeps a vite HMR socket; `http.server` and API backends are usually at 0 even in use).
-- Chrome started with `--headless` or `--remote-debugging-port` (e.g. Puppeteer) is listed as a dev row, with its renderer and GPU processes summed.
-- Stop sends SIGTERM to the listener and its child processes after a confirm, and shows the port as freed.
-- Later does the same, but first records the listener's exact argv, cwd and PATH under "Stopped for later" (`~/Library/Application Support/PortMonitor/stopped.json`); Start runs it again, detached, with output in `~/Library/Logs/PortMonitor/port-<port>.log`. Only servers stopped with Later are kept.
-- VS Code, Claude, apps under `/Applications`, system processes and other users' processes are listed under "Other listeners", without Stop.
-- The list refreshes every 3 s while open and every 30 s otherwise.
+<img src="docs/screenshot.png" width="460" alt="Port Monitor's panel: five dev servers with CPU, memory and age, two of them flagged as old and one as busy">
 
-## Build and install
+If you start `vite`, `next dev`, `python -m http.server` or a local API in many repos and worktrees, some of them keep running for days after you forget them. Port Monitor puts a count in the menu bar and turns it orange when one has been up for more than 2 days or is using a lot of CPU.
 
-Needs only the Command Line Tools (no Xcode).
+- **Native and small.** SwiftUI `MenuBarExtra`, no dependencies, about 1,100 lines. Everything runs locally; it makes no network requests.
+- **One row per listening port**: process, CPU, memory and age, plus the working directory shortened to `repo / worktree`. Hover a row for the full command.
+- **The whole cost.** CPU and memory include child processes (`+1` for vite's esbuild, `+11` for a headless Chrome's renderers). Memory is the footprint Activity Monitor shows, so shared pages are not counted twice.
+- **Is anyone using it?** Each row shows its open connections and, on hover, which app holds them. A browser tab keeps a vite HMR socket open, so "no connections" on a vite server usually means no tab is open.
+- **Stop, or stop for later.** Stop sends SIGTERM to the server and its children after one confirm. Later does the same but remembers the exact command, folder and PATH, so Start brings it back.
+- **Only your dev servers get a Stop button.** System services, apps in `/Applications`, editor helpers and other users' processes sit in a collapsed "Other listeners" section. Headless Chrome started by a script counts as a dev server.
+- Sort by port, CPU, memory or age; click the column again to reverse.
+
+## Install
+
+Needs macOS 14 or later and the Command Line Tools (`xcode-select --install`). Xcode is not required.
 
 ```sh
-./build.sh            # build/PortMonitor.app
-./build.sh --install  # copy to ~/Applications and launch
+git clone https://github.com/AriaLian/port-monitor.git
+cd port-monitor
+./build.sh --install   # builds PortMonitor.app, copies it to ~/Applications and launches it
 ```
 
-Each launch from the bundle registers it as a login item unless "Open at login" was unchecked in the panel.
+`./build.sh` alone builds `build/PortMonitor.app` without installing. The app signs itself ad hoc, so it runs on the Mac that built it.
+
+It opens at login from then on. Uncheck "Open at login" in the panel to turn that off.
 
 ## Settings
 
 ```sh
-defaults write local.port-monitor ageLimitHours -float 24   # default 48
-defaults write local.port-monitor cpuLimit -float 80        # default 50
+defaults write local.port-monitor ageLimitHours -float 24     # warn after 24 h instead of 48
+defaults write local.port-monitor cpuLimit -float 80          # warn at 80% CPU instead of 50%
+defaults write local.port-monitor projectsDir "~/code"        # where your repos live (default ~/Projects)
 ```
 
-## Debug flags
+The list refreshes every 3 s while the panel is open and every 30 s otherwise.
 
-- `PortMonitor --dump` prints the scan and the login item status as text, then exits.
-- `PortMonitor --snapshot <dir>` renders the panel to PNGs (no Screen Recording permission needed).
+## Files
+
+- Servers stopped with Later: `~/Library/Application Support/PortMonitor/stopped.json`
+- Output of servers started again: `~/Library/Logs/PortMonitor/port-<port>.log`
+
+## Command line
+
+- `PortMonitor --dump` prints what it sees, as text, and exits.
+- `PortMonitor --snapshot <dir>` draws the panel to PNGs without opening it (`--demo` uses sample data, as in the screenshot above).
+
+The binary is `~/Applications/PortMonitor.app/Contents/MacOS/PortMonitor`.
+
+## Limitations
+
+- Only TCP listeners are shown. A browser driven over a pipe (Playwright's default) has no port, so it does not appear.
+- Start runs the command again with its PATH but not the rest of its original environment (for example variables `npm run` sets).
+- A server that ignores SIGTERM shows "Still listening"; there is no force quit yet.
+
+## License
+
+[MIT](LICENSE)

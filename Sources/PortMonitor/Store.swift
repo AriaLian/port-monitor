@@ -6,6 +6,18 @@ enum SortKey: String, CaseIterable, Identifiable {
     var id: Self { self }
 }
 
+enum ListFilter: Hashable {
+    case all, group(ListenerGroup), other
+
+    var title: String {
+        switch self {
+        case .all: return "All"
+        case .group(let g): return g.rawValue
+        case .other: return "Other"
+        }
+    }
+}
+
 enum StopState: Equatable {
     case confirming(helpers: Int, later: Bool)
     case stopping
@@ -45,7 +57,6 @@ final class Store {
     var parked: [StoppedServer] = Launcher.load() { didSet { if !demo { Launcher.save(parked) } } }
     var startStates: [UUID: StartState] = [:]
     var lastScan: Date?
-    var showOther = false
     var loginEnabled = LoginItem.isEnabled
     var isOpen = false {
         didSet {
@@ -94,9 +105,10 @@ final class Store {
 
     var other: [Listener] { listeners.filter { !$0.isDev }.sorted { $0.port < $1.port } }
 
-    // MARK: search
+    // MARK: search and groups
 
     var query = ""
+    var filter: ListFilter = .all
 
     private func matches(_ fields: [String]) -> Bool {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
@@ -107,9 +119,33 @@ final class Store {
         matches([String(l.port), String(l.pid), l.name, l.place, l.command, l.tech.slug ?? ""])
     }
 
-    var visibleDev: [Listener] { dev.filter(matches) }
-    var visibleParked: [StoppedServer] { parked.filter { matches([String($0.port), $0.name, $0.place, $0.command]) } }
-    var visibleOther: [Listener] { other.filter(matches) }
+    private func rows(for f: ListFilter) -> [Listener] {
+        switch f {
+        case .all: return dev.filter(matches)
+        case .group(let g): return dev.filter { $0.tech.group == g && matches($0) }
+        case .other: return other.filter(matches)
+        }
+    }
+
+    /// The rows under the selected filter, matching the search.
+    var visibleRows: [Listener] { rows(for: filter) }
+
+    /// Filters that have rows under the current search, with their counts; the selected one always stays.
+    /// All counts the other listeners too, which it lists in a section collapsed by default.
+    var filters: [(filter: ListFilter, count: Int)] {
+        let all: [ListFilter] = [.all] + ListenerGroup.allCases.map { .group($0) } + [.other]
+        return all.compactMap { f in
+            let n = rows(for: f).count + (f == .all ? rows(for: .other).count : 0)
+            return n > 0 || f == .all || f == filter ? (f, n) : nil
+        }
+    }
+
+    var showOtherInAll = false
+    var otherInAll: [Listener] { filter == .all ? rows(for: .other) : [] }
+
+    var visibleParked: [StoppedServer] {
+        filter == .all ? parked.filter { matches([String($0.port), $0.name, $0.place, $0.command]) } : []
+    }
     var warning: Bool { dev.contains { isOld($0) || isBusy($0) } }
     func isOld(_ l: Listener) -> Bool { l.elapsed > Self.ageLimit }
     func isBusy(_ l: Listener) -> Bool { l.cpu >= Self.cpuLimit }

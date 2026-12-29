@@ -49,7 +49,7 @@ enum Snapshot {
         writeIcon(store, "\(dir)/menubar-icon.png")
         await shoot(host, "\(dir)/panel.png")
 
-        store.showOther = true
+        store.filter = .other
         await shoot(host, "\(dir)/panel-other.png")
         fflush(stdout)
         exit(0)

@@ -8,7 +8,7 @@ struct ListView: View {
 
     // The menu bar panel gives a ScrollView only its minimum height, so size it to the measured rows.
     private var listHeight: CGFloat {
-        let cap = (NSScreen.main?.visibleFrame.height ?? 800) - 140
+        let cap = (NSScreen.main?.visibleFrame.height ?? 800) - 180
         return min(max(contentHeight, 60), cap)
     }
 
@@ -19,19 +19,31 @@ struct ListView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(store.freed) { FreedRow(freed: $0, store: store) }
-                    if store.visibleDev.isEmpty && store.freed.isEmpty {
-                        Text(store.lastScan == nil ? "Scanning…"
-                             : store.query.isEmpty ? "No dev servers listening" : "No dev servers match “\(store.query)”")
-                            .foregroundStyle(.secondary)
-                            .padding(12)
+                    emptyState
+                    ForEach(store.visibleRows) { listener in
+                        if listener.isDev {
+                            DevRow(listener: listener, store: store)
+                        } else {
+                            OtherRow(listener: listener)
+                        }
                     }
-                    ForEach(store.visibleDev) { listener in
-                        DevRow(listener: listener, store: store)
-                        Divider().padding(.leading, 12)
+                    if !store.visibleParked.isEmpty {
+                        SectionHeader(title: "Stopped for later", count: store.visibleParked.count)
+                        ForEach(store.visibleParked) { ParkedRow(server: $0, store: store) }
                     }
-                    if !store.visibleParked.isEmpty { parkedSection }
-                    if !store.visibleOther.isEmpty { otherSection }
+                    let others = store.otherInAll
+                    if !others.isEmpty {
+                        // A search opens it, so matches are not hidden behind the fold.
+                        let open = store.showOtherInAll || !store.query.isEmpty
+                        SectionHeader(title: "Other listeners", count: others.count, collapsed: !open) {
+                            store.showOtherInAll.toggle()
+                        }
+                        if open {
+                            ForEach(others) { OtherRow(listener: $0) }
+                        }
+                    }
                 }
+                .padding(.vertical, 4)
                 .background(GeometryReader { proxy in
                     Color.clear.preference(key: ContentHeightKey.self, value: proxy.size.height)
                 })
@@ -50,16 +62,54 @@ struct ListView: View {
         )
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
-                HStack {
-                    Text("Dev servers").font(.headline)
-                    Text("\(store.dev.count)").font(.headline).foregroundStyle(.secondary)
+    @ViewBuilder private var emptyState: some View {
+        if store.visibleRows.isEmpty && store.visibleParked.isEmpty && store.freed.isEmpty
+            && !(!store.query.isEmpty && !store.otherInAll.isEmpty) {
+            Text(store.lastScan == nil ? "Scanning…"
+                 : !store.query.isEmpty ? "Nothing matches “\(store.query)”"
+                 : store.filter == .all ? "No dev servers listening" : "Nothing here")
+                .foregroundStyle(.secondary)
+                .padding(12)
+        }
+    }
+
+    // Scrolls sideways only when every filter shows with two-digit counts and they no longer fit.
+    private var filterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) { filterChips }
+    }
+
+    private var filterChips: some View {
+        HStack(spacing: 6) {
+            ForEach(store.filters, id: \.filter) { item in
+                let selected = store.filter == item.filter
+                Button {
+                    store.filter = item.filter
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(item.filter.title)
+                        Text(verbatim: "\(item.count)").foregroundStyle(selected ? Color.white.opacity(0.8) : .secondary)
+                    }
+                    .font(.callout.weight(selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Color.white : .primary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(selected ? Color.accentColor : Color.primary.opacity(0.07)))
+                    .contentShape(Capsule())
+                    .fixedSize()
                 }
-                .fixedSize()
+                .buttonStyle(.plain)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Text("Port Monitor").font(.headline).fixedSize()
                 searchField
             }
+            filterBar
             // Column titles double as the sort control; widths match DevRow's columns.
             HStack(spacing: 8) {
                 sortButton(.port)
@@ -73,23 +123,6 @@ struct ListView: View {
         .padding(.horizontal, 12)
         .padding(.top, 10)
         .padding(.bottom, 6)
-    }
-
-    private func sortButton(_ key: SortKey) -> some View {
-        let active = store.sort == key
-        return Button {
-            store.setSort(key)
-        } label: {
-            HStack(spacing: 2) {
-                Text(key.rawValue)
-                if active { Image(systemName: store.ascending ? "chevron.up" : "chevron.down").imageScale(.small) }
-            }
-            .fontWeight(active ? .semibold : .regular)
-            .foregroundStyle(active ? .primary : .secondary)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(String(active ? "Click to reverse" : "Sort by \(key.rawValue)"))
     }
 
     private var searchField: some View {
@@ -123,28 +156,21 @@ struct ListView: View {
         .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.06)))
     }
 
-    private var parkedSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Stopped for later (\(store.visibleParked.count))")
-                .font(.subheadline).foregroundStyle(.secondary)
-                .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 2)
-            ForEach(store.visibleParked) { ParkedRow(server: $0, store: store) }
-            Divider().padding(.leading, 12).padding(.top, 4)
-        }
-    }
-
-    private var otherSection: some View {
-        // A search opens it, so matches are not hidden behind the fold.
-        DisclosureGroup(isExpanded: Binding(get: { store.showOther || !store.query.isEmpty }, set: { store.showOther = $0 })) {
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(store.visibleOther) { OtherRow(listener: $0) }
-            }
-            .padding(.top, 4)
+    private func sortButton(_ key: SortKey) -> some View {
+        let active = store.sort == key
+        return Button {
+            store.setSort(key)
         } label: {
-            Text("Other listeners (\(store.visibleOther.count))").foregroundStyle(.secondary)
+            HStack(spacing: 2) {
+                Text(key.rawValue)
+                if active { Image(systemName: store.ascending ? "chevron.up" : "chevron.down").imageScale(.small) }
+            }
+            .fontWeight(active ? .semibold : .regular)
+            .foregroundStyle(active ? .primary : .secondary)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .buttonStyle(.plain)
+        .help(String(active ? "Click to reverse" : "Sort by \(key.rawValue)"))
     }
 
     private var footer: some View {
@@ -169,6 +195,41 @@ struct ListView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+    }
+}
+
+struct SectionHeader: View {
+    let title: String
+    let count: Int
+    var collapsed: Bool? = nil
+    var toggle: (() -> Void)? = nil
+
+    var body: some View {
+        Group {
+            if let toggle {
+                Button(action: toggle) { label }.buttonStyle(.plain)
+            } else {
+                label
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 12)
+        .padding(.bottom, 4)
+    }
+
+    private var label: some View {
+        HStack(spacing: 5) {
+            if let collapsed {
+                Image(systemName: collapsed ? "chevron.right" : "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+                    .frame(width: 10)
+            }
+            Text(title.uppercased()).font(.caption.weight(.semibold)).kerning(0.4)
+            Text(verbatim: "· \(count)").font(.caption)
+            Spacer()
+        }
+        .foregroundStyle(.secondary)
+        .contentShape(Rectangle())
     }
 }
 
@@ -347,6 +408,8 @@ struct OtherRow: View {
             .font(.caption).foregroundStyle(.secondary)
         }
         .monospacedDigit()
+        .padding(.horizontal, 12)
+        .padding(.vertical, 3)
         .help(Format.tooltip(l))
     }
 }

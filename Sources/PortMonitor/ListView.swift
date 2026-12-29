@@ -67,18 +67,18 @@ struct ListView: View {
     private func sortButton(_ key: SortKey) -> some View {
         let active = store.sort == key
         return Button {
-            store.sort = key
+            store.setSort(key)
         } label: {
             HStack(spacing: 2) {
                 Text(key.rawValue)
-                if active { Image(systemName: key == .port ? "chevron.up" : "chevron.down").imageScale(.small) }
+                if active { Image(systemName: store.ascending ? "chevron.up" : "chevron.down").imageScale(.small) }
             }
             .fontWeight(active ? .semibold : .regular)
             .foregroundStyle(active ? .primary : .secondary)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(String("Sort by \(key.rawValue)"))
+        .help(String(active ? "Click to reverse" : "Sort by \(key.rawValue)"))
     }
 
     private var parkedSection: some View {

@@ -39,6 +39,7 @@ final class Store {
 
     var listeners: [Listener] = []
     var sort: SortKey = .port
+    var ascending = true
     var stopStates: [String: StopState] = [:]
     var freed: [FreedPort] = []
     var parked: [StoppedServer] = Launcher.load() { didSet { Launcher.save(parked) } }
@@ -61,11 +62,28 @@ final class Store {
 
     var dev: [Listener] {
         let rows = listeners.filter(\.isDev)
-        switch sort {
-        case .port: return rows.sorted { $0.port < $1.port }
-        case .cpu: return rows.sorted { ($0.cpu, $1.port) > ($1.cpu, $0.port) }
-        case .memory: return rows.sorted { ($0.rssKB, $1.port) > ($1.rssKB, $0.port) }
-        case .age: return rows.sorted { ($0.elapsed, $1.port) > ($1.elapsed, $0.port) }
+        func value(_ l: Listener) -> Double {
+            switch sort {
+            case .port: return Double(l.port)
+            case .cpu: return l.cpu
+            case .memory: return Double(l.rssKB)
+            case .age: return l.elapsed
+            }
+        }
+        return rows.sorted { a, b in
+            let va = value(a), vb = value(b)
+            if va != vb { return ascending ? va < vb : va > vb }
+            return a.port < b.port
+        }
+    }
+
+    /// Clicking the current column reverses it; another column starts ascending for Port, descending otherwise.
+    func setSort(_ key: SortKey) {
+        if sort == key {
+            ascending.toggle()
+        } else {
+            sort = key
+            ascending = key == .port
         }
     }
 

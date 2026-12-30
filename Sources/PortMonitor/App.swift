@@ -49,23 +49,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 enum StatusIcon {
+    /// The app icon's three rack units in miniature, solid with each status light cut out, then the count.
+    /// Smaller than an SF Symbol's box, since solid bars read heavier than outlined glyphs.
     static func make(count: Int, warn: Bool) -> NSImage {
         let color: NSColor = warn ? .systemOrange : .black
         let height: CGFloat = 18
-        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
-            .applying(.init(paletteColors: [color]))
-        let symbol = NSImage(systemSymbolName: "server.rack", accessibilityDescription: "Dev servers")?
-            .withSymbolConfiguration(config) ?? NSImage()
+        let rack = NSSize(width: 14, height: 12.2)
         let text = NSAttributedString(string: "\(count)", attributes: [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold),
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .medium),
             .foregroundColor: color,
         ])
-        let s = symbol.size, t = text.size(), gap: CGFloat = 4
-        let image = NSImage(size: NSSize(width: ceil(s.width + gap + t.width), height: height), flipped: false) { _ in
-            symbol.draw(in: NSRect(x: 0, y: (height - s.height) / 2, width: s.width, height: s.height))
-            text.draw(at: NSPoint(x: s.width + gap, y: (height - t.height) / 2))
+        let t = text.size(), gap: CGFloat = 4
+        let image = NSImage(size: NSSize(width: ceil(rack.width + gap + t.width), height: height), flipped: false) { _ in
+            let unitHeight: CGFloat = 3.45, spacing = (rack.height - 3 * unitHeight) / 2
+            let bottom = (height - rack.height) / 2
+            color.setFill()
+            for i in 0..<3 {
+                let unit = NSRect(x: 0, y: bottom + CGFloat(i) * (unitHeight + spacing), width: rack.width, height: unitHeight)
+                let path = NSBezierPath(roundedRect: unit, xRadius: 1.1, yRadius: 1.1)
+                // 0.8pt of bar left above and below the light.
+                let light = unitHeight - 1.6
+                path.append(NSBezierPath(ovalIn: NSRect(x: unit.minX + 1.4, y: unit.midY - light / 2, width: light, height: light)))
+                path.windingRule = .evenOdd
+                path.fill()
+            }
+            text.draw(at: NSPoint(x: rack.width + gap, y: (height - t.height) / 2))
             return true
         }
+        image.accessibilityDescription = "\(count) dev servers"
         // Template keeps the normal state in step with the menu bar's own colour; the warning keeps its orange.
         image.isTemplate = !warn
         return image

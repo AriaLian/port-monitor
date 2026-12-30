@@ -45,7 +45,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in await Snapshot.run(store: store, dir: args[i + 1]) }
             return
         }
-        LoginItem.registerIfWanted()
+        if args.contains("--check-copies") {
+            MainActor.assumeIsolated { OtherCopies.describe() }
+            exit(0)
+        }
+        // After the first scan has been drawn, so the questions do not hold up the menu bar item.
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { OtherCopies.check() }
+            LoginItem.registerIfWanted()
+        }
     }
 }
 
@@ -94,11 +102,21 @@ enum LoginItem {
 
     static let wantedKey = "openAtLogin"
 
-    /// Re-registers on every launch unless the user unchecked it, so a reinstalled bundle stays a login item.
+    private static let registeredPathKey = "loginItemPath"
+
+    /// Registers this copy unless the user unchecked it. When the copy now running sits somewhere else than
+    /// the one registered last (another install, a Homebrew upgrade), it re-registers so login opens this one.
     static func registerIfWanted() {
-        guard Bundle.main.bundlePath.hasSuffix(".app"),
-              UserDefaults.standard.object(forKey: wantedKey) as? Bool ?? true,
-              SMAppService.mainApp.status != .enabled else { return }
-        do { try SMAppService.mainApp.register() } catch { NSLog("PortMonitor login item: \(error)") }
+        let path = Bundle.main.bundleURL.resolvingSymlinksInPath().path
+        guard path.hasSuffix(".app"), UserDefaults.standard.object(forKey: wantedKey) as? Bool ?? true else { return }
+        let moved = UserDefaults.standard.string(forKey: registeredPathKey) != path
+        guard moved || SMAppService.mainApp.status != .enabled else { return }
+        do {
+            if moved && SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
+            try SMAppService.mainApp.register()
+            UserDefaults.standard.set(path, forKey: registeredPathKey)
+        } catch {
+            NSLog("PortMonitor login item: \(error)")
+        }
     }
 }

@@ -7,15 +7,23 @@ cd "$(dirname "$0")"
 APP=build/PortMonitor.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
+# Where SwiftPM put the binary; the folder differs between SwiftPM versions.
+bin() { swift build -c release "$@" --show-bin-path; }
 if [[ "${1:-}" == "--release" ]]; then
-  # Without Xcode, SwiftPM builds one architecture at a time; lipo joins them.
-  swift build -c release --triple arm64-apple-macosx14.0
-  swift build -c release --triple x86_64-apple-macosx14.0
-  lipo -create .build/arm64-apple-macosx/release/PortMonitor .build/x86_64-apple-macosx/release/PortMonitor \
-    -output "$APP/Contents/MacOS/PortMonitor"
+  if swift build -c release --arch arm64 --arch x86_64 2>/dev/null; then
+    cp "$(bin --arch arm64 --arch x86_64)/PortMonitor" "$APP/Contents/MacOS/"
+  else
+    # Older SwiftPM without Xcode builds one architecture at a time, possibly into the same folder.
+    swift build -c release --triple arm64-apple-macosx14.0
+    cp "$(bin --triple arm64-apple-macosx14.0)/PortMonitor" build/PortMonitor-arm64
+    swift build -c release --triple x86_64-apple-macosx14.0
+    lipo -create build/PortMonitor-arm64 "$(bin --triple x86_64-apple-macosx14.0)/PortMonitor" \
+      -output "$APP/Contents/MacOS/PortMonitor"
+    rm build/PortMonitor-arm64
+  fi
 else
   swift build -c release
-  cp .build/release/PortMonitor "$APP/Contents/MacOS/"
+  cp "$(bin)/PortMonitor" "$APP/Contents/MacOS/"
 fi
 cp Resources/Info.plist "$APP/Contents/"
 mkdir -p "$APP/Contents/Resources/Icons"

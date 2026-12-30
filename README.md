@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="96" alt="">
+
 # Port Monitor
 
 A tiny macOS menu bar app that shows which dev servers are listening on your ports, what they cost, and lets you stop them.

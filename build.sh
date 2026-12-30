@@ -11,6 +11,7 @@ cp .build/release/PortMonitor "$APP/Contents/MacOS/"
 cp Resources/Info.plist "$APP/Contents/"
 mkdir -p "$APP/Contents/Resources/Icons"
 cp Resources/Icons/*.svg "$APP/Contents/Resources/Icons/"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 codesign --force --sign - "$APP"
 
 if [[ "${1:-}" == "--install" ]]; then

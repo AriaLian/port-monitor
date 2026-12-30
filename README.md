@@ -22,7 +22,21 @@ If you start `vite`, `next dev`, `python -m http.server` or a local API in many 
 
 ## Install
 
-Needs macOS 14 or later and the Command Line Tools (`xcode-select --install`). Xcode is not required.
+Needs macOS 14 or later, on Apple silicon or Intel.
+
+### Download
+
+1. Download `PortMonitor-<version>.zip` from the [latest release](https://github.com/AriaLian/port-monitor/releases/latest) and unzip it.
+2. Move `PortMonitor.app` to Applications and open it.
+3. The app is not notarized by Apple, so macOS blocks the first launch. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to the message about Port Monitor. Or run this once in Terminal:
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/PortMonitor.app
+   ```
+
+### Build from source
+
+Needs the Command Line Tools (`xcode-select --install`). Xcode is not required.
 
 ```sh
 git clone https://github.com/AriaLian/port-monitor.git
@@ -30,9 +44,9 @@ cd port-monitor
 ./build.sh --install   # builds PortMonitor.app, copies it to ~/Applications and launches it
 ```
 
-`./build.sh` alone builds `build/PortMonitor.app` without installing. The app signs itself ad hoc, so it runs on the Mac that built it.
+`./build.sh` alone builds `build/PortMonitor.app` without installing; `./build.sh --release` builds it for Apple silicon and Intel and zips it for a release. The app is signed ad hoc, not with a Developer ID.
 
-It opens at login from then on. Uncheck "Open at login" in the panel to turn that off.
+Either way, it opens at login from then on. Uncheck "Open at login" in the panel to turn that off.
 
 ## Settings
 

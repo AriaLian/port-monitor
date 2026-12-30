@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// `--snapshot <dir>`: draws the panel's view on live data into PNGs and quits (MenuBarExtra can't be opened from code).
-/// Add `--demo` to draw made-up listeners instead, for the README.
+/// Add `--demo` to draw made-up listeners instead, for the README, and `--appearance light|dark` to fix the look.
 @MainActor
 enum Snapshot {
     static func fillDemo(_ store: Store) {
@@ -46,8 +46,13 @@ enum Snapshot {
 
     static func run(store: Store, dir: String) async {
         while store.lastScan == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--appearance"), i + 1 < args.count {
+            NSApp.appearance = NSAppearance(named: args[i + 1] == "dark" ? .darkAqua : .aqua)
+        }
         let host = NSHostingView(rootView: ListView(store: store).background(Color(nsColor: .windowBackgroundColor)))
-        let window = NSWindow(contentRect: NSRect(x: 60, y: 60, width: 460, height: 400),
+        // Off screen, so the pointer cannot leave a row looking hovered.
+        let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 460, height: 400),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host
         window.orderFrontRegardless()
@@ -80,9 +85,18 @@ enum Snapshot {
         print("wrote \(path) \(host.bounds.size)")
     }
 
+    /// The menu bar item at 2x, as a Retina menu bar shows it.
     private static func writeIcon(_ store: Store, _ path: String) {
         let icon = StatusIcon.make(count: store.dev.count, warn: store.warning)
-        guard let tiff = icon.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else { return }
+        let size = icon.size
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
+        rep.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        icon.draw(in: NSRect(origin: .zero, size: size))
+        NSGraphicsContext.restoreGraphicsState()
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
 }

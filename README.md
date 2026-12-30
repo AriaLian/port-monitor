@@ -2,7 +2,10 @@
 
 A tiny macOS menu bar app that shows which dev servers are listening on your ports, what they cost, and lets you stop them.
 
-<img src="docs/screenshot.png" width="460" alt="Port Monitor's panel: five dev servers with CPU, memory and age, two of them flagged as old and one as busy">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+  <img src="docs/screenshot.png" width="460" alt="Port Monitor's panel: dev servers, services, databases and a headless Chrome with their logos, CPU, memory and age, filter tags and a search box">
+</picture>
 
 If you start `vite`, `next dev`, `python -m http.server` or a local API in many repos and worktrees, some of them keep running for days after you forget them. Port Monitor puts a count in the menu bar and turns it orange when one has been up for more than 2 days or is using a lot of CPU.
 

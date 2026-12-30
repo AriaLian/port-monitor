@@ -1,13 +1,37 @@
-<img src="docs/icon.png" width="96" alt="">
+<p align="center">
+  <img src="docs/icon.png" width="128" alt="Port Monitor icon">
+</p>
 
-# Port Monitor
+<h1 align="center">Port Monitor</h1>
 
-A tiny macOS menu bar app that shows which dev servers are listening on your ports, what they cost, and lets you stop them.
+<p align="center">
+  A native macOS menu bar app that lists every local port with the logo, CPU, memory and age of what serves it,
+  and lets you stop a server or park it to start again later. SwiftUI, no dependencies, macOS 14+.
+</p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-  <img src="docs/screenshot.png" width="460" alt="Port Monitor's panel: dev servers, services, databases and a headless Chrome with their logos, CPU, memory and age, filter tags and a search box">
-</picture>
+<p align="center">
+  <a href="https://github.com/AriaLian/port-monitor/releases/latest"><img src="https://img.shields.io/github/v/release/AriaLian/port-monitor?label=release" alt="Latest release"></a>
+  <a href="https://github.com/AriaLian/port-monitor/releases"><img src="https://img.shields.io/github/downloads/AriaLian/port-monitor/total?label=downloads" alt="Downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/AriaLian/port-monitor?label=license" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple" alt="macOS 14+">
+  <img src="https://img.shields.io/badge/Swift-5.9-F05138?logo=swift&logoColor=white" alt="Swift 5.9">
+  <a href="https://github.com/AriaLian/homebrew-tap"><img src="https://img.shields.io/badge/Homebrew-arialian%2Ftap-FBB040?logo=homebrew&logoColor=white" alt="Homebrew tap"></a>
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#settings">Settings</a> ·
+  <a href="#files">Files</a> ·
+  <a href="#command-line">Command line</a> ·
+  <a href="#limitations">Limitations</a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshot.png" width="49%" alt="Port Monitor's panel in light mode: dev servers, services, databases and a headless Chrome with their logos, CPU, memory and age">
+  <img src="docs/screenshot-dark.png" width="49%" alt="The same panel in dark mode">
+</p>
+
+<hr>
 
 If you start `vite`, `next dev`, `python -m http.server` or a local API in many repos and worktrees, some of them keep running for days after you forget them. Port Monitor puts a count in the menu bar and turns it orange when one has been up for more than 2 days or is using a lot of CPU.
 
@@ -33,6 +57,16 @@ Needs macOS 14 or later, on Apple silicon or Intel.
    ```sh
    xattr -dr com.apple.quarantine /Applications/PortMonitor.app
    ```
+
+### Homebrew
+
+```sh
+brew tap arialian/tap
+brew trust arialian/tap   # Homebrew asks you to trust a tap that is not its own
+brew install port-monitor
+```
+
+Homebrew builds it on your Mac, so macOS does not block it, and it needs Command Line Tools that match your macOS. Follow the note it prints at the end to link the app into `~/Applications`.
 
 ### Build from source
 

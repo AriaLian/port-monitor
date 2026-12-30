@@ -43,7 +43,9 @@ struct Tech: Hashable {
 
     /// `sniff` also looks inside a compiled binary for Go or Rust markers.
     static func detect(executable: String, command: String, sniff: Bool) -> Tech {
-        let base = (executable as NSString).lastPathComponent.lowercased()
+        // A process whose binary was since deleted (e.g. node upgraded by Homebrew) has no executable path; argv[0] still names it.
+        let path = executable.isEmpty ? String(command.split(separator: " ").first ?? "") : executable
+        let base = (path as NSString).lastPathComponent.lowercased()
         if command.contains("--headless") || command.contains("--remote-debugging-port") { return .chrome }
         switch base {
         case "postgres", "postmaster": return .postgres

@@ -107,6 +107,25 @@ final class Store {
 
     // MARK: search and groups
 
+    // MARK: view state
+    // Held here, not in SwiftUI's @State: in the macOS 27 SDK @State is a macro whose plugin ships with Xcode only,
+    // so a Command Line Tools build fails on it, while @Observable's plugin is there.
+
+    var contentHeight: CGFloat = 0
+    var hoveredRow: String?
+    var hoveredControl: String?
+    /// The row whose command was just copied, for the "Copied" hint.
+    var copiedCommand: String?
+
+    /// Entering the next row before leaving the last must not clear the new one.
+    func hover(row id: String, _ inside: Bool) {
+        if inside { hoveredRow = id } else if hoveredRow == id { hoveredRow = nil }
+    }
+
+    func hover(control id: String, _ inside: Bool) {
+        if inside { hoveredControl = id } else if hoveredControl == id { hoveredControl = nil }
+    }
+
     var query = ""
     var filter: ListFilter = .all
     /// Rows showing their details (Listener.id).

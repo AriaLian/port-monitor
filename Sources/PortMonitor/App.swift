@@ -5,7 +5,8 @@ import SwiftUI
 @main
 struct PortMonitorApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @State private var store: Store
+    // A plain constant: the App is created once, and Store is @Observable, so no @State is needed.
+    private let store: Store
 
     init() {
         if CommandLine.arguments.contains("--dump") {
@@ -20,7 +21,7 @@ struct PortMonitorApp: App {
         let demo = CommandLine.arguments.contains("--demo")
         let store = Store(demo: demo)
         if demo { Snapshot.fillDemo(store) }
-        _store = State(initialValue: store)
+        self.store = store
         AppDelegate.store = store
     }
 

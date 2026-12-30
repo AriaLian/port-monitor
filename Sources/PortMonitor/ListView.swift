@@ -15,13 +15,12 @@ enum Column {
 
 struct ListView: View {
     @Bindable var store: Store
-    @State private var contentHeight: CGFloat = 0
     @FocusState private var searchFocused: Bool
 
     // The menu bar panel gives a ScrollView only its minimum height, so size it to the measured rows.
     private var listHeight: CGFloat {
         let cap = (NSScreen.main?.visibleFrame.height ?? 800) - 180
-        return min(max(contentHeight, 60), cap)
+        return min(max(store.contentHeight, 60), cap)
     }
 
     var body: some View {
@@ -60,7 +59,7 @@ struct ListView: View {
                     Color.clear.preference(key: ContentHeightKey.self, value: proxy.size.height)
                 })
             }
-            .onPreferenceChange(ContentHeightKey.self) { contentHeight = $0 }
+            .onPreferenceChange(ContentHeightKey.self) { store.contentHeight = $0 }
             .frame(height: listHeight)
             Divider()
             footer
@@ -247,7 +246,7 @@ struct SectionHeader: View {
 struct DevRow: View {
     let listener: Listener
     let store: Store
-    @State private var hovering = false
+    private var hovering: Bool { store.hoveredRow == listener.id }
     private var expanded: Bool { store.expanded.contains(listener.id) }
 
     var body: some View {
@@ -257,14 +256,14 @@ struct DevRow: View {
                 .contentShape(Rectangle())
                 .onTapGesture { store.toggleExpanded(l.id) }
             if expanded {
-                DetailsView(listener: l)
+                DetailsView(listener: l, store: store)
                     .padding(.top, 4)
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 5)
         .background(hovering || expanded ? Color.primary.opacity(0.05) : .clear)
-        .onHover { hovering = $0 }
+        .onHover { store.hover(row: l.id, $0) }
     }
 
     // Details open on click rather than as a tooltip: a tooltip lingers and covers the next row's buttons.
@@ -348,14 +347,14 @@ struct DevRow: View {
         case .failed(let message):
             Text("Stop failed: \(message)").foregroundStyle(.red).lineLimit(1)
         case nil:
-            ActionButton(title: "Open", symbol: "safari") {
+            ActionButton(title: "Open", symbol: "safari", id: "\(l.id)/open", store: store) {
                 NSWorkspace.shared.open(URL(string: "http://localhost:\(l.port)")!)
             }
-            ActionButton(title: "Finder", symbol: "folder") {
+            ActionButton(title: "Finder", symbol: "folder", id: "\(l.id)/finder", store: store) {
                 NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: l.cwd)
             }
-            ActionButton(title: "Later", symbol: "pause.circle") { store.requestStop(l, later: true) }
-            ActionButton(title: "Stop", symbol: "stop.circle") { store.requestStop(l, later: false) }
+            ActionButton(title: "Later", symbol: "pause.circle", id: "\(l.id)/later", store: store) { store.requestStop(l, later: true) }
+            ActionButton(title: "Stop", symbol: "stop.circle", id: "\(l.id)/stop", store: store) { store.requestStop(l, later: false) }
                 .tint(.red)
         }
     }
@@ -368,9 +367,11 @@ struct ClickableLine<Content: View>: View {
     let hint: String
     let hintSymbol: String
     var widestHint: String? = nil
+    let id: String
+    let store: Store
     let action: () -> Void
     @ViewBuilder let content: Content
-    @State private var hovering = false
+    private var hovering: Bool { store.hoveredControl == id }
 
     var body: some View {
         Button(action: action) {
@@ -401,11 +402,16 @@ struct ClickableLine<Content: View>: View {
         .buttonStyle(.plain)
         .padding(.horizontal, -4)
         .onHover { inside in
-            hovering = inside
+            store.hover(control: id, inside)
             if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
         }
         // Collapsing the row under the pointer sends no exit, which would leave the hand cursor stuck.
-        .onDisappear { if hovering { NSCursor.pop() } }
+        .onDisappear {
+            if hovering {
+                NSCursor.pop()
+                store.hover(control: id, false)
+            }
+        }
     }
 }
 
@@ -413,8 +419,10 @@ struct ClickableLine<Content: View>: View {
 struct ActionButton: View {
     let title: String
     let symbol: String
+    let id: String
+    let store: Store
     let action: () -> Void
-    @State private var hovering = false
+    private var hovering: Bool { store.hoveredControl == id }
 
     var body: some View {
         Button(action: action) {
@@ -423,7 +431,7 @@ struct ActionButton: View {
                 if hovering { Text(title) }
             }
         }
-        .onHover { hovering = $0 }
+        .onHover { store.hover(control: id, $0) }
         .accessibilityLabel(title)
     }
 }
@@ -515,7 +523,7 @@ struct FreedRow: View {
 struct OtherRow: View {
     let listener: Listener
     let store: Store
-    @State private var hovering = false
+    private var hovering: Bool { store.hoveredRow == listener.id }
     private var expanded: Bool { store.expanded.contains(listener.id) }
 
     var body: some View {
@@ -524,14 +532,14 @@ struct OtherRow: View {
                 .contentShape(Rectangle())
                 .onTapGesture { store.toggleExpanded(listener.id) }
             if expanded {
-                DetailsView(listener: listener)
+                DetailsView(listener: listener, store: store)
                     .padding(.vertical, 4)
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 3)
         .background(hovering || expanded ? Color.primary.opacity(0.05) : .clear)
-        .onHover { hovering = $0 }
+        .onHover { store.hover(row: listener.id, $0) }
     }
 
     private var summary: some View {
@@ -564,22 +572,27 @@ struct OtherRow: View {
 /// start time, bind address and peers, per-process split), never the same values again.
 struct DetailsView: View {
     let listener: Listener
-    @State private var copied = false
+    let store: Store
+    private var copied: Bool { store.copiedCommand == listener.id }
 
     var body: some View {
         let l = listener
         VStack(alignment: .leading, spacing: 5) {
-            ClickableLine(hint: copied ? "Copied" : "Copy", hintSymbol: copied ? "checkmark" : "doc.on.doc", widestHint: "Copied") {
+            ClickableLine(hint: copied ? "Copied" : "Copy", hintSymbol: copied ? "checkmark" : "doc.on.doc", widestHint: "Copied",
+                          id: "\(l.id)/command", store: store) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(l.command, forType: .string)
-                copied = true
-                Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+                store.copiedCommand = l.id
+                Task {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    if store.copiedCommand == l.id { store.copiedCommand = nil }
+                }
             } content: {
                 Text(l.command)
                     .font(.system(.caption, design: .monospaced))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            ClickableLine(hint: "Show in Finder", hintSymbol: "arrow.up.forward.app") {
+            ClickableLine(hint: "Show in Finder", hintSymbol: "arrow.up.forward.app", id: "\(l.id)/folder", store: store) {
                 NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: l.cwd)
             } content: {
                 detail("folder", l.cwd)

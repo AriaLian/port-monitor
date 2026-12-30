@@ -17,10 +17,17 @@ struct ListView: View {
     @Bindable var store: Store
     @FocusState private var searchFocused: Bool
 
+    private static let panelWidth: CGFloat = 520
     // The menu bar panel gives a ScrollView only its minimum height, so size it to the measured rows.
     private var listHeight: CGFloat {
         let cap = (NSScreen.main?.visibleFrame.height ?? 800) - 180
         return min(max(store.contentHeight, 60), cap)
+    }
+
+    /// A scroller that takes width from the rows (mouse attached, or "always show scroll bars") narrows them;
+    /// the column titles step in by what the rows lost, measured rather than guessed from the scroller style.
+    private var scrollerInset: CGFloat {
+        store.contentWidth > 0 ? max(0, Self.panelWidth - store.contentWidth) : 0
     }
 
     var body: some View {
@@ -56,15 +63,18 @@ struct ListView: View {
                 }
                 .padding(.vertical, 4)
                 .background(GeometryReader { proxy in
-                    Color.clear.preference(key: ContentHeightKey.self, value: proxy.size.height)
+                    Color.clear.preference(key: ContentSizeKey.self, value: proxy.size)
                 })
             }
-            .onPreferenceChange(ContentHeightKey.self) { store.contentHeight = $0 }
+            .onPreferenceChange(ContentSizeKey.self) { size in
+                store.contentHeight = size.height
+                store.contentWidth = size.width
+            }
             .frame(height: listHeight)
             Divider()
             footer
         }
-        .frame(width: 520)
+        .frame(width: Self.panelWidth)
         .background(WindowWatcher { store.isOpen = $0 })
         .background(
             Button("") { searchFocused = true }
@@ -129,6 +139,7 @@ struct ListView: View {
                 sortButton(.age).frame(width: Column.age, alignment: .trailing)
             }
             .font(.callout)
+            .padding(.trailing, scrollerInset)
         }
         .padding(.horizontal, 12)
         .padding(.top, 10)
@@ -668,9 +679,12 @@ struct PeerLine: View {
     }
 }
 
-private struct ContentHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+private struct ContentSizeKey: PreferenceKey {
+    static var defaultValue: CGSize = .zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
+        let next = nextValue()
+        value = CGSize(width: max(value.width, next.width), height: max(value.height, next.height))
+    }
 }
 
 enum Format {

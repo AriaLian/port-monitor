@@ -112,6 +112,7 @@ final class Store {
     // so a Command Line Tools build fails on it, while @Observable's plugin is there.
 
     var contentHeight: CGFloat = 0
+    var contentWidth: CGFloat = 0
     var hoveredRow: String?
     var hoveredControl: String?
     /// The row whose command was just copied, for the "Copied" hint.

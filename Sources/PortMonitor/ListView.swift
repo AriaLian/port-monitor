@@ -295,6 +295,13 @@ struct DevRow: View {
                     .lineLimit(2)
                     .padding(.leading, Column.detailIndent)
             }
+            if let error = store.muteErrors[l.id] {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .lineLimit(2)
+                    .padding(.leading, Column.detailIndent)
+            }
             if expanded {
                 DetailsView(listener: l, store: store)
                     .padding(.top, 4)
@@ -363,7 +370,7 @@ struct DevRow: View {
                 // The hidden copy reserves room for the widest button name, so the project name
                 // keeps its width when a button spells out its name.
                 ZStack(alignment: .trailing) {
-                    if store.stopStates[l.id] == nil { ActionButtonsReserve().hidden() }
+                    if store.stopStates[l.id] == nil { ActionButtonsReserve(mute: showsMute).hidden() }
                     HStack(spacing: 6) { actions }
                         .opacity(hovering || store.stopStates[l.id] != nil ? 1 : 0.6)
                 }
@@ -376,6 +383,8 @@ struct DevRow: View {
             .padding(.leading, Column.detailIndent)
         }
     }
+
+    private var showsMute: Bool { store.audible.contains(listener.id) || store.isMuted(listener) }
 
     @ViewBuilder private var actions: some View {
         let l = listener
@@ -394,6 +403,12 @@ struct DevRow: View {
         case .failed(let message):
             Text("Stop failed: \(message)").foregroundStyle(.red).lineLimit(1)
         case nil:
+            if showsMute {
+                let muted = store.isMuted(l)
+                ActionButton(title: muted ? "Unmute" : "Mute", symbol: muted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                             id: "\(l.id)/mute", store: store) { store.toggleMute(l) }
+                    .tint(muted ? .orange : nil)
+            }
             ActionButton(title: "Open", symbol: "safari", id: "\(l.id)/open", store: store) {
                 NSWorkspace.shared.open(URL(string: "http://localhost:\(l.port)")!)
             }
@@ -483,12 +498,15 @@ struct ActionButton: View {
     }
 }
 
-/// The row's four buttons with the longest name ("Finder") spelled out; only used for its size.
+/// The row's buttons with the longest name spelled out; only used for its size.
 struct ActionButtonsReserve: View {
+    var mute = false
+
     var body: some View {
         HStack(spacing: 6) {
+            if mute { Button {} label: { Image(systemName: "speaker.slash.fill") } }
             Button {} label: { Image(systemName: "safari") }
-            Button {} label: { HStack(spacing: 4) { Image(systemName: "folder"); Text("Finder") } }
+            Button {} label: { HStack(spacing: 4) { Image(systemName: "folder"); Text(mute ? "Unmute" : "Finder") } }
             Button {} label: { Image(systemName: "pause.circle") }
             Button {} label: { Image(systemName: "stop.circle") }
         }

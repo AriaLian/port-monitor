@@ -1,4 +1,5 @@
 import AppKit
+import CoreAudio
 import Observation
 
 enum SortKey: String, CaseIterable, Identifiable {
@@ -58,6 +59,11 @@ final class Store {
     var startStates: [UUID: StartState] = [:]
     var lastScan: Date?
     var loginEnabled = LoginItem.isEnabled
+    /// Dev rows whose processes are playing sound.
+    var audible: Set<String> = []
+    /// ProcessMute per muted dev row.
+    private var mutes: [String: AnyObject] = [:]
+    var muteErrors: [String: String] = [:]
     var isOpen = false {
         didSet {
             guard isOpen != oldValue else { return }
@@ -210,6 +216,50 @@ final class Store {
         freed.removeAll { $0.at.timeIntervalSinceNow < -120 }
         let ids = Set(result.map(\.id))
         stopStates = stopStates.filter { ids.contains($0.key) }
+        let audio = await Task.detached { AudioProcesses.all() }.value
+        updateAudio(audio)
+    }
+
+    // MARK: mute
+
+    func isMuted(_ l: Listener) -> Bool { mutes[l.id] != nil }
+
+    private func audioObjects(_ l: Listener, _ audio: [AudioProcesses.Entry]) -> (all: Set<AudioObjectID>, playing: Bool) {
+        let pids = Set(l.processes.map(\.pid))
+        let mine = audio.filter { pids.contains($0.pid) }
+        return (Set(mine.map(\.object)), mine.contains { $0.playing })
+    }
+
+    private func updateAudio(_ audio: [AudioProcesses.Entry]) {
+        let rows = Dictionary(dev.map { ($0.id, audioObjects($0, audio)) }, uniquingKeysWith: { a, _ in a })
+        audible = Set(rows.filter { $0.value.playing }.map(\.key))
+        muteErrors = muteErrors.filter { rows[$0.key] != nil }
+        guard #available(macOS 14.2, *) else { return }
+        for (id, current) in mutes {
+            guard let objects = rows[id]?.all, !objects.isEmpty else { mutes[id] = nil; continue }
+            // Helpers come and go: tap the new set before letting go of the old one, so nothing leaks out.
+            if let mute = current as? ProcessMute, mute.objects != objects {
+                mutes[id] = (try? ProcessMute(objects: objects)) ?? mute
+            }
+        }
+    }
+
+    func toggleMute(_ l: Listener) {
+        if mutes[l.id] != nil {
+            mutes[l.id] = nil
+            return
+        }
+        guard #available(macOS 14.2, *) else { return }
+        let objects = audioObjects(l, AudioProcesses.all()).all
+        guard !objects.isEmpty else { return }
+        do {
+            mutes[l.id] = try ProcessMute(objects: objects)
+            muteErrors[l.id] = nil
+        } catch let failure as ProcessMute.Failure {
+            muteErrors[l.id] = "Could not mute: \(failure.step) failed (\(failure.status))"
+        } catch {
+            muteErrors[l.id] = "Could not mute: \(error)"
+        }
     }
 
     // MARK: stop

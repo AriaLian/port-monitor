@@ -20,6 +20,8 @@
 	<string>1</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Port Monitor mutes a server's sound by tapping its audio output. It never records or keeps the audio.</string>
 	<key>LSUIElement</key>
 	<true/>
 </dict>

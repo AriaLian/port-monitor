@@ -79,6 +79,8 @@ final class Store {
 
     init(demo: Bool = false) {
         self.demo = demo
+        // --demo draws the README screenshots, which must not show this Mac's switch.
+        muteAll = !demo && UserDefaults.standard.bool(forKey: "muteAll")
         restartLoop()
         pollAudio()
     }
@@ -255,7 +257,7 @@ final class Store {
     }
 
     /// Mutes every dev server that plays sound, now and as others start; off unmutes the ones it muted.
-    var muteAll = UserDefaults.standard.bool(forKey: "muteAll") {
+    var muteAll = false {
         didSet {
             guard muteAll != oldValue else { return }
             UserDefaults.standard.set(muteAll, forKey: "muteAll")

@@ -75,7 +75,19 @@ struct ListView: View {
             footer
         }
         .frame(width: Self.panelWidth)
-        .background(WindowWatcher { store.isOpen = $0 })
+        // The panel's own height, measured here: the menu bar window reports a zero fitting size.
+        .background(GeometryReader { proxy in
+            Color.clear.preference(key: PanelHeightKey.self, value: proxy.size.height)
+        })
+        .onPreferenceChange(PanelHeightKey.self) { height in
+            store.panelHeight = height
+            // In the same update as the new layout, so a shrinking panel is not drawn once before its window follows.
+            WindowWatcher.Watcher.current?.fitWindow(to: height)
+        }
+        // Top-aligned in a window still at its old size, so the resize that follows only trims the bottom
+        // instead of the rows first showing centred and then jumping up.
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(WindowWatcher(panelHeight: store.panelHeight) { store.isOpen = $0 })
         .background(
             Button("") { searchFocused = true }
                 .keyboardShortcut("k", modifiers: .command)
@@ -679,6 +691,11 @@ struct PeerLine: View {
     }
 }
 
+private struct PanelHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
 private struct ContentSizeKey: PreferenceKey {
     static var defaultValue: CGSize = .zero
     static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
@@ -709,21 +726,45 @@ enum Format {
 
 /// Reports whether the panel's window is shown, so refresh can run faster while it is open.
 struct WindowWatcher: NSViewRepresentable {
+    /// The panel's measured height.
+    let panelHeight: CGFloat
     let onChange: (Bool) -> Void
 
     func makeNSView(context: Context) -> NSView { Watcher(onChange: onChange) }
-    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    // The menu bar panel grows with its content but never shrinks back, leaving fewer rows centred in a tall
+    // window; fit the window to the panel after each layout.
+    func updateNSView(_ nsView: NSView, context: Context) {
+        let height = panelHeight
+        DispatchQueue.main.async { (nsView as? Watcher)?.fitWindow(to: height) }
+    }
 
     final class Watcher: NSView {
+        /// The panel's watcher; there is one panel.
+        static weak var current: Watcher?
+
         let onChange: (Bool) -> Void
         private var tokens: [NSObjectProtocol] = []
+        /// The panel's top edge (under the menu bar) while it is open; fitWindow keeps it there.
+        private var pinnedTop: CGFloat?
 
         init(onChange: @escaping (Bool) -> Void) {
             self.onChange = onChange
             super.init(frame: .zero)
+            Watcher.current = self
         }
 
         required init?(coder: NSCoder) { fatalError() }
+
+        /// Sizes the window to the panel, keeping the top edge where it is (under the menu bar).
+        func fitWindow(to height: CGFloat) {
+            guard let window, height > 0, window.isVisible, abs(window.frame.height - height) > 0.5 else { return }
+            let top = pinnedTop ?? window.frame.maxY
+            // Hold the screen until the resized window and its new content are drawn together.
+            window.disableScreenUpdatesUntilFlush()
+            window.setFrame(NSRect(x: window.frame.minX, y: top - height, width: window.frame.width, height: height),
+                            display: true, animate: false)
+        }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -731,13 +772,19 @@ struct WindowWatcher: NSViewRepresentable {
             tokens = []
             guard let window else { return }
             let center = NotificationCenter.default
-            tokens.append(center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
-                self?.onChange(true)
-            })
-            tokens.append(center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
-                self?.onChange(false)
-            })
-            onChange(window.isKeyWindow || window.isVisible)
+            // Open while the panel is key or on screen, whichever the system reports first.
+            let update: (Notification) -> Void = { [weak self, weak window] _ in
+                guard let self, let window else { return }
+                let open = window.isKeyWindow || window.occlusionState.contains(.visible)
+                if open, self.pinnedTop == nil { self.pinnedTop = window.frame.maxY }
+                if !open { self.pinnedTop = nil }
+                self.onChange(open)
+            }
+            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,
+                         NSWindow.didChangeOcclusionStateNotification] {
+                tokens.append(center.addObserver(forName: name, object: window, queue: .main, using: update))
+            }
+            update(Notification(name: NSWindow.didBecomeKeyNotification))
         }
     }
 }

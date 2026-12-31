@@ -113,6 +113,8 @@ final class Store {
 
     var contentHeight: CGFloat = 0
     var contentWidth: CGFloat = 0
+    /// The whole panel's height, which its window is sized to.
+    var panelHeight: CGFloat = 0
     var hoveredRow: String?
     var hoveredControl: String?
     /// The row whose command was just copied, for the "Copied" hint.

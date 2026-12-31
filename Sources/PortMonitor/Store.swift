@@ -80,6 +80,7 @@ final class Store {
     init(demo: Bool = false) {
         self.demo = demo
         restartLoop()
+        pollAudio()
     }
 
     var dev: [Listener] {
@@ -234,6 +235,9 @@ final class Store {
         let rows = Dictionary(dev.map { ($0.id, audioObjects($0, audio)) }, uniquingKeysWith: { a, _ in a })
         audible = Set(rows.filter { $0.value.playing }.map(\.key))
         muteErrors = muteErrors.filter { rows[$0.key] != nil }
+        settledAudio = Set(audio.filter(\.playing).map(\.pid))
+        handMuted.formIntersection(rows.keys)
+        unmutedByHand.formIntersection(rows.keys)
         guard #available(macOS 14.2, *) else { return }
         for (id, current) in mutes {
             guard let objects = rows[id]?.all, !objects.isEmpty else { mutes[id] = nil; continue }
@@ -242,24 +246,78 @@ final class Store {
                 mutes[id] = (try? ProcessMute(objects: objects)) ?? mute
             }
         }
+        if muteAll {
+            // A failed row is not retried on every refresh.
+            for id in audible where mutes[id] == nil && !unmutedByHand.contains(id) && muteErrors[id] == nil {
+                if let objects = rows[id]?.all { mute(id, objects) }
+            }
+        }
     }
+
+    /// Mutes every dev server that plays sound, now and as others start; off unmutes the ones it muted.
+    var muteAll = UserDefaults.standard.bool(forKey: "muteAll") {
+        didSet {
+            guard muteAll != oldValue else { return }
+            UserDefaults.standard.set(muteAll, forKey: "muteAll")
+            unmutedByHand = []
+            muteErrors = [:]
+            if muteAll {
+                Task { await refresh() }
+            } else {
+                mutes = mutes.filter { handMuted.contains($0.key) }
+            }
+            pollAudio()
+        }
+    }
+    /// Pids playing at the last refresh, each muted, left playing or outside every dev row.
+    private var settledAudio: Set<pid_t> = []
+    private var audioPoll: Task<Void, Never>?
+
+    /// With the panel closed a scan runs every 30 s; while Mute all is on, a pid that starts playing rescans at once.
+    private func pollAudio() {
+        audioPoll?.cancel()
+        guard muteAll, !demo else { return }
+        audioPoll = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard let self, !Task.isCancelled else { return }
+                let playing = await Task.detached { AudioProcesses.all().filter(\.playing).map(\.pid) }.value
+                if !Set(playing).isSubset(of: self.settledAudio) { await self.refresh() }
+            }
+        }
+    }
+    /// Rows muted with their own button, which Mute all leaves alone when switched off.
+    private var handMuted: Set<String> = []
+    /// Rows unmuted with their own button while Mute all is on, which it then leaves playing.
+    private var unmutedByHand: Set<String> = []
 
     func toggleMute(_ l: Listener) {
         if mutes[l.id] != nil {
             mutes[l.id] = nil
+            handMuted.remove(l.id)
+            if muteAll { unmutedByHand.insert(l.id) }
             return
         }
-        guard #available(macOS 14.2, *) else { return }
         let objects = audioObjects(l, AudioProcesses.all()).all
         guard !objects.isEmpty else { return }
-        do {
-            mutes[l.id] = try ProcessMute(objects: objects)
-            muteErrors[l.id] = nil
-        } catch let failure as ProcessMute.Failure {
-            muteErrors[l.id] = "Could not mute: \(failure.step) failed (\(failure.status))"
-        } catch {
-            muteErrors[l.id] = "Could not mute: \(error)"
+        if mute(l.id, objects) {
+            handMuted.insert(l.id)
+            unmutedByHand.remove(l.id)
         }
+    }
+
+    @discardableResult private func mute(_ id: String, _ objects: Set<AudioObjectID>) -> Bool {
+        guard #available(macOS 14.2, *) else { return false }
+        do {
+            mutes[id] = try ProcessMute(objects: objects)
+            muteErrors[id] = nil
+            return true
+        } catch let failure as ProcessMute.Failure {
+            muteErrors[id] = "Could not mute: \(failure.step) failed (\(failure.status))"
+        } catch {
+            muteErrors[id] = "Could not mute: \(error)"
+        }
+        return false
     }
 
     // MARK: stop

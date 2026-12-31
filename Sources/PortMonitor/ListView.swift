@@ -151,6 +151,7 @@ struct ListView: View {
             HStack(spacing: 12) {
                 Text("Port Monitor").font(.headline).fixedSize()
                 searchField
+                if #available(macOS 14.2, *), store.muteAll || !store.audible.isEmpty { muteAllButton }
             }
             filterBar
             HStack(spacing: Column.spacing) {
@@ -197,6 +198,30 @@ struct ListView: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.06)))
+    }
+
+    /// Shaped like the search field beside it; the count is the dev servers playing sound.
+    private var muteAllButton: some View {
+        let on = store.muteAll
+        let hovering = store.hoveredControl == "mute-all"
+        return Button { store.muteAll.toggle() } label: {
+            HStack(spacing: 4) {
+                Image(systemName: on ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                if hovering { Text(on ? "Unmute all" : "Mute all") }
+                if !store.audible.isEmpty { Text(verbatim: "\(store.audible.count)").monospacedDigit() }
+            }
+            .foregroundStyle(on ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.primary))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 7).fill(on ? Color.orange.opacity(0.15) : Color.primary.opacity(0.06)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .onHover { store.hover(control: "mute-all", $0) }
+        .help(on ? "Muting every dev server that plays sound, including ones that start later"
+                 : "Mute every dev server that plays sound, including ones that start later")
+        .accessibilityLabel(on ? "Unmute all" : "Mute all")
     }
 
     private func sortButton(_ key: SortKey) -> some View {

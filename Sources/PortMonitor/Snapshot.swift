@@ -44,6 +44,7 @@ enum Snapshot {
         ]
         store.parked = [StoppedServer(port: 4000, name: "node server.js", place: "admin-dashboard", cwd: "~/Projects/admin-dashboard",
                                       argv: ["node", "server.js"], path: nil, stoppedAt: .now.addingTimeInterval(-2 * 3600))]
+        store.audible = ["4520:9222"]
         store.lastScan = .now
     }
 

@@ -19,6 +19,8 @@ struct Listener: Identifiable, Hashable {
     /// Established connections accepted on this port, one per client socket.
     let peers: [Peer]
     let tech: Tech
+    /// Dev listeners only.
+    let origin: Origin?
 
     var connections: Int { peers.count }
     /// Client apps on this Mac and how many connections each holds.
@@ -91,7 +93,8 @@ enum Scanner {
                 place: shortPath(cwd),
                 isDev: dev,
                 peers: peers,
-                tech: Tech.detect(executable: exe(s.pid), command: p.command, sniff: dev))
+                tech: Tech.detect(executable: exe(s.pid), command: p.command, sniff: dev),
+                origin: dev ? origin(of: p.ppid, procs, exe) : nil)
         }
     }
 
@@ -119,6 +122,27 @@ enum Scanner {
     }
 
     private struct ProcInfo { let ppid: Int32; let uid: uid_t; let cpu: Double; let rssKB: Int; let elapsed: TimeInterval; let command: String }
+
+    /// The nearest AI agent session up the parent chain, else the direct parent.
+    private static func origin(of parent: Int32, _ procs: [Int32: ProcInfo], _ exe: (Int32) -> String) -> Origin? {
+        guard parent > 1, let direct = procs[parent] else {
+            return Origin(agent: nil, pid: parent, command: "", place: "", title: nil, orphaned: true)
+        }
+        var pid = parent
+        for _ in 0..<32 {
+            guard pid > 1, let p = procs[pid] else { break }
+            let name = ((exe(pid).isEmpty ? String(p.command.split(separator: " ").first ?? "") : exe(pid)) as NSString)
+                .lastPathComponent.lowercased()
+            if let agent = AgentSessions.agents[name] {
+                let cwd = workingDirectory(pid)
+                let title = name == "claude"
+                    ? AgentSessions.title(command: p.command, cwd: cwd, started: Date(timeIntervalSinceNow: -p.elapsed)) : nil
+                return Origin(agent: agent, pid: pid, command: p.command, place: shortPath(cwd), title: title, orphaned: false)
+            }
+            pid = p.ppid
+        }
+        return Origin(agent: nil, pid: parent, command: direct.command, place: "", title: nil, orphaned: false)
+    }
 
     private static func allProcesses() -> [Int32: ProcInfo] {
         let text = run("/bin/ps", ["-Ao", "pid=,ppid=,uid=,%cpu=,rss=,etime=,command="])

@@ -13,7 +13,8 @@ struct PortMonitorApp: App {
             for l in Scanner.scan().sorted(by: { ($0.isDev ? 0 : 1, $0.port) < ($1.isDev ? 0 : 1, $1.port) }) {
                 print([l.isDev ? "dev  " : "other", ":\(l.port)", l.name + (l.helperCount > 0 ? " +\(l.helperCount)" : ""),
                        Format.cpu(l.cpu), Format.memory(l.rssKB), Format.age(l.elapsed), l.place,
-                       Format.connections(l.connections), l.clients.keys.sorted().joined(separator: ",")].joined(separator: "\t"))
+                       Format.connections(l.connections), l.clients.keys.sorted().joined(separator: ","),
+                       l.origin.map(Format.origin) ?? ""].joined(separator: "\t"))
             }
             print("login item: \(SMAppService.mainApp.status.rawValue) (0 notRegistered, 1 enabled, 2 requiresApproval, 3 notFound)")
             exit(0)

@@ -278,6 +278,13 @@ struct DevRow: View {
             summary
                 .contentShape(Rectangle())
                 .onTapGesture { store.toggleExpanded(l.id) }
+            if case .confirming = store.stopStates[l.id], let hint = restartHint {
+                Text(hint)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .lineLimit(2)
+                    .padding(.leading, Column.detailIndent)
+            }
             if expanded {
                 DetailsView(listener: l, store: store)
                     .padding(.top, 4)
@@ -287,6 +294,13 @@ struct DevRow: View {
         .padding(.vertical, 5)
         .background(hovering || expanded ? Color.primary.opacity(0.05) : .clear)
         .onHover { store.hover(row: l.id, $0) }
+    }
+
+    /// An agent that started a server tends to notice it gone and start it again.
+    private var restartHint: String? {
+        guard let origin = listener.origin, let agent = origin.agent else { return nil }
+        let who = origin.title.map { "\(agent) “\($0)”" } ?? "\(agent) (pid \(origin.pid))"
+        return "Started by \(who); it may start it again."
     }
 
     // Details open on click rather than as a tooltip: a tooltip lingers and covers the next row's buttons.
@@ -624,6 +638,9 @@ struct DetailsView: View {
             detail("network", binding + (l.peers.isEmpty ? " · no connections" : ""))
             ForEach(l.peers, id: \.self) { PeerLine(peer: $0) }
                 .padding(.leading, 18)
+            if let origin = l.origin {
+                detail(origin.agent != nil ? "sparkles" : "arrow.turn.left.up", Format.origin(origin))
+            }
             if l.helperCount == 0 {
                 detail("number", "pid \(l.pid)")
             } else {
@@ -705,6 +722,15 @@ private struct ContentSizeKey: PreferenceKey {
 }
 
 enum Format {
+    static func origin(_ o: Origin) -> String {
+        if o.orphaned { return "Started by a process that has since exited" }
+        if let agent = o.agent {
+            return (["Started by \(agent)", o.title.map { "“\($0)”" }, o.place.isEmpty ? nil : o.place, "pid \(o.pid)"] as [String?])
+                .compactMap { $0 }.joined(separator: " · ")
+        }
+        return "Started by \(o.command) · pid \(o.pid)"
+    }
+
     static func connections(_ n: Int) -> String {
         n == 0 ? "no connections" : n == 1 ? "1 connection" : "\(n) connections"
     }

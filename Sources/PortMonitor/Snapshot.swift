@@ -9,7 +9,7 @@ enum Snapshot {
         let mb = 1024
         // CPU and memory are split 80/20 between the listener and its helpers.
         func row(_ port: Int, _ name: String, _ place: String, _ tech: Tech, cpu: Double, mem: Int, hours: Double, helpers: [String] = [],
-                 peers: [Peer] = [], dev: Bool = true, pid: Int32) -> Listener {
+                 peers: [Peer] = [], origin: Origin? = nil, dev: Bool = true, pid: Int32) -> Listener {
             let share = helpers.isEmpty ? 1.0 : 0.8
             let procs = [ProcessUsage(pid: pid, name: name, cpu: cpu * share, rssKB: Int(Double(mem * mb) * share))]
                 + helpers.enumerated().map {
@@ -18,7 +18,7 @@ enum Snapshot {
                 }
             return Listener(pid: pid, port: port, address: "127.0.0.1", name: name, uid: getuid(), processes: procs,
                             elapsed: hours * 3600, command: name, executable: "", cwd: "~/Projects/" + place, place: place,
-                            isDev: dev, peers: peers, tech: tech)
+                            isDev: dev, peers: peers, tech: tech, origin: origin)
         }
         let safari = "/Applications/Safari.app/Contents/MacOS/Safari"
         let storefrontPeers = [
@@ -28,7 +28,10 @@ enum Snapshot {
         ]
         store.listeners = [
             row(3000, "node next", "storefront", .next, cpu: 1.2, mem: 310, hours: 2.2, helpers: ["next-server"],
-                peers: storefrontPeers, pid: 4101),
+                peers: storefrontPeers,
+                origin: Origin(agent: "Claude Code", pid: 3920, command: "claude", place: "storefront",
+                               title: "Checkout page redesign", orphaned: false),
+                pid: 4101),
             row(5173, "node vite", "storefront / feature-login", .vite, cpu: 0, mem: 96, hours: 76, helpers: ["esbuild"], pid: 4210),
             row(8000, "python -m http.server", "docs-site", .python, cpu: 0, mem: 12, hours: 314, pid: 4302),
             row(8080, "api-server", "inventory-api", .go, cpu: 64, mem: 140, hours: 1.1, pid: 4405),

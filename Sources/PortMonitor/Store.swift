@@ -158,22 +158,31 @@ final class Store {
     /// The rows under the selected filter, matching the search.
     var visibleRows: [Listener] { rows(for: filter) }
 
+    /// Servers stopped for later go under the filter of what they run; Other never holds any.
+    private func parked(for f: ListFilter) -> [StoppedServer] {
+        let matching = parked.filter { matches([String($0.port), $0.name, $0.place, $0.command]) }
+        switch f {
+        case .all: return matching
+        case .group(let g): return matching.filter { $0.tech.group == g }
+        case .other: return []
+        }
+    }
+
     /// Filters that have rows under the current search, with their counts; the selected one always stays.
     /// All counts the other listeners too, which it lists in a section collapsed by default.
     var filters: [(filter: ListFilter, count: Int)] {
         let all: [ListFilter] = [.all] + ListenerGroup.allCases.map { .group($0) } + [.other]
         return all.compactMap { f in
-            let n = rows(for: f).count + (f == .all ? rows(for: .other).count : 0)
+            let n = rows(for: f).count + parked(for: f).count + (f == .all ? rows(for: .other).count : 0)
             return n > 0 || f == .all || f == filter ? (f, n) : nil
         }
     }
 
     var showOtherInAll = false
+    var laterCollapsed = false
     var otherInAll: [Listener] { filter == .all ? rows(for: .other) : [] }
 
-    var visibleParked: [StoppedServer] {
-        filter == .all ? parked.filter { matches([String($0.port), $0.name, $0.place, $0.command]) } : []
-    }
+    var visibleParked: [StoppedServer] { parked(for: filter) }
     var warning: Bool { dev.contains { isOld($0) || isBusy($0) } }
     func isOld(_ l: Listener) -> Bool { l.elapsed > Self.ageLimit }
     func isBusy(_ l: Listener) -> Bool { l.cpu >= Self.cpuLimit }

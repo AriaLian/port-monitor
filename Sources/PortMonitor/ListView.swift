@@ -45,15 +45,25 @@ struct ListView: View {
                             OtherRow(listener: listener, store: store)
                         }
                     }
-                    if !store.visibleParked.isEmpty {
-                        SectionHeader(title: "Stopped for later", count: store.visibleParked.count)
-                        ForEach(store.visibleParked) { ParkedRow(server: $0, store: store) }
+                    let later = store.visibleParked
+                    if !later.isEmpty {
+                        // One entry stays open; from two on, the section folds.
+                        if later.count >= 2 {
+                            SectionHeader(title: "Later", count: later.count, collapsed: store.laterCollapsed) {
+                                store.laterCollapsed.toggle()
+                            }
+                        } else {
+                            SectionHeader(title: "Later", count: later.count)
+                        }
+                        if later.count < 2 || !store.laterCollapsed {
+                            ForEach(later) { ParkedRow(server: $0, store: store) }
+                        }
                     }
                     let others = store.otherInAll
                     if !others.isEmpty {
                         // A search opens it, so matches are not hidden behind the fold.
                         let open = store.showOtherInAll || !store.query.isEmpty
-                        SectionHeader(title: "Other listeners", count: others.count, collapsed: !open) {
+                        SectionHeader(title: "Other", count: others.count, collapsed: !open) {
                             store.showOtherInAll.toggle()
                         }
                         if open {
@@ -508,28 +518,45 @@ struct ParkedRow: View {
                     .textSelection(.enabled)
             }
             Spacer(minLength: 6)
-            switch store.startStates[s.id] {
-            case .starting:
-                ProgressView().controlSize(.mini)
-                Text("Starting…").font(.caption).foregroundStyle(.secondary)
-            case .failed(let message):
-                Text(message).font(.caption).foregroundStyle(.red).lineLimit(1)
-                Button {
-                    NSWorkspace.shared.open(URL(fileURLWithPath: s.logPath))
-                } label: {
-                    Image(systemName: "doc.text")
+            // Same buttons as a dev row: icons at rest, faint until the row is hovered, named under the pointer.
+            ZStack(alignment: .trailing) {
+                HStack(spacing: 6) {
+                    Button {} label: { HStack(spacing: 4) { Image(systemName: "play.fill"); Text("Forget") } }
+                    Button {} label: { Image(systemName: "xmark") }
                 }
-                .buttonStyle(.borderless).help(String("Open \(s.logPath)"))
-                Button("Retry") { store.start(s) }.controlSize(.small)
-            case nil:
-                Button { store.start(s) } label: { Label("Start", systemImage: "play.fill") }
-                    .controlSize(.small).buttonStyle(.borderedProminent)
+                .hidden()
+                HStack(spacing: 6) { actions }
+                    .opacity(hovering || store.startStates[s.id] != nil ? 1 : 0.6)
             }
-            Button { store.forget(s) } label: { Image(systemName: "xmark") }
-                .buttonStyle(.borderless).help("Forget")
+            .buttonStyle(.bordered).controlSize(.small)
+            .fixedSize()
+            .layoutPriority(1)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 5)
+        .background(hovering ? Color.primary.opacity(0.05) : .clear)
+        .onHover { store.hover(row: rowID, $0) }
+    }
+
+    private var rowID: String { "later/\(server.id)" }
+    private var hovering: Bool { store.hoveredRow == rowID }
+
+    @ViewBuilder private var actions: some View {
+        let s = server
+        switch store.startStates[s.id] {
+        case .starting:
+            ProgressView().controlSize(.mini)
+            Text("Starting…").font(.caption).foregroundStyle(.secondary)
+        case .failed(let message):
+            Text(message).font(.caption).foregroundStyle(.red).lineLimit(1)
+            ActionButton(title: "Log", symbol: "doc.text", id: "\(rowID)/log", store: store) {
+                NSWorkspace.shared.open(URL(fileURLWithPath: s.logPath))
+            }
+            ActionButton(title: "Retry", symbol: "arrow.clockwise", id: "\(rowID)/retry", store: store) { store.start(s) }
+        case nil:
+            ActionButton(title: "Start", symbol: "play.fill", id: "\(rowID)/start", store: store) { store.start(s) }
+        }
+        ActionButton(title: "Forget", symbol: "xmark", id: "\(rowID)/forget", store: store) { store.forget(s) }
     }
 }
 

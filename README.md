@@ -41,7 +41,7 @@ If you start `vite`, `next dev`, `python -m http.server` or a local API in many 
 - **The whole cost.** CPU and memory include child processes (`+1` for vite's esbuild, `+11` for a headless Chrome's renderers). Memory is the footprint Activity Monitor shows, so shared pages are not counted twice.
 - **Is anyone using it?** Each row shows its open connections, and its details list each one: the app and pid on this Mac, or the address of another device on your network. A browser tab keeps a vite HMR socket open, so 0 connections on a vite server usually means no tab is open.
 - **Stop, or stop for later.** Stop sends SIGTERM to the server and its children after one confirm. Later does the same but remembers the exact command, folder and PATH, so Start brings it back.
-- **Only your dev servers get a Stop button.** System services, apps in `/Applications`, editor helpers and other users' processes sit in a collapsed "Other listeners" section. Headless Chrome started by a script counts as a dev server.
+- **Only your dev servers get a Stop button.** System services, apps in `/Applications`, editor helpers and other users' processes sit in a collapsed "Other" section. Headless Chrome started by a script counts as a dev server.
 - Sort by port, CPU, memory or age; click the column again to reverse.
 
 ## Install
